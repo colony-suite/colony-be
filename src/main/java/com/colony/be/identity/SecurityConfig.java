@@ -41,15 +41,12 @@ class SecurityConfig {
 				.addFilterAfter(new CsrfCookieFilter(), CsrfFilter.class)
 				.sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 				.authorizeHttpRequests(a -> a
-						.requestMatchers("/api/auth/signup", "/api/auth/login", "/api/auth/refresh",
-								"/oauth2/**", "/login/oauth2/**",
-								"/actuator/health", "/actuator/health/**",
-								"/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
+						.requestMatchers(SecurityConstants.PUBLIC_PATHS).permitAll()
 						.anyRequest().authenticated())
 				.exceptionHandling(e -> e.authenticationEntryPoint((req, res, ex) -> {
 					res.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
 					res.setContentType(MediaType.APPLICATION_JSON_VALUE);
-					res.getWriter().write("{\"error\":\"unauthorized\"}");
+					res.getWriter().write(SecurityConstants.UNAUTHORIZED_BODY);
 				}))
 				.build();
 	}
@@ -58,11 +55,11 @@ class SecurityConfig {
 	CorsConfigurationSource corsConfigurationSource(@Value("${colony.cors.allowed-origins:}") List<String> origins) {
 		var cors = new CorsConfiguration();
 		cors.setAllowedOrigins(origins.stream().filter(o -> !o.isBlank()).toList());
-		cors.setAllowedMethods(List.of("GET", "POST", "OPTIONS"));
-		cors.setAllowedHeaders(List.of("Content-Type", "X-XSRF-TOKEN"));
+		cors.setAllowedMethods(SecurityConstants.CORS_ALLOWED_METHODS);
+		cors.setAllowedHeaders(SecurityConstants.CORS_ALLOWED_HEADERS);
 		cors.setAllowCredentials(true);
 		var source = new UrlBasedCorsConfigurationSource();
-		source.registerCorsConfiguration("/api/**", cors);
+		source.registerCorsConfiguration(SecurityConstants.CORS_PATH_PATTERN, cors);
 		return source;
 	}
 

@@ -49,6 +49,15 @@ class SignupIT {
 	}
 
 	@Test
+	void missingPasswordIsBadRequest() throws Exception {
+		mvc.perform(post("/api/auth/signup").cookie(new Cookie("XSRF-TOKEN", "t")).header("X-XSRF-TOKEN", "t")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"name\":\"Ada\",\"email\":\"a@example.com\",\"acceptedTerms\":true}"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.fields.password").exists());
+	}
+
+	@Test
 	void signupWithoutCsrfIsForbidden() throws Exception {
 		mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content("{}"))
 				.andExpect(status().isForbidden());

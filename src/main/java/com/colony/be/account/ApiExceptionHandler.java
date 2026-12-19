@@ -16,11 +16,11 @@ class ApiExceptionHandler {
 	ResponseEntity<Map<String, Object>> invalid(MethodArgumentNotValidException e) {
 		Map<String, String> fields = new LinkedHashMap<>();
 		e.getBindingResult().getFieldErrors().forEach(f -> fields.putIfAbsent(f.getField(), f.getDefaultMessage()));
-		return ResponseEntity.badRequest().body(Map.of("error", "validation_failed", "fields", fields));
+		return ResponseEntity.badRequest().body(Map.of("error", AccountConstants.ERROR_VALIDATION_FAILED, "fields", fields));
 	}
 
 	@ExceptionHandler(AccountService.DuplicateEmailException.class)
 	ResponseEntity<Map<String, Object>> duplicate() {
-		return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", "email_taken"));
+		return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", AccountConstants.ERROR_EMAIL_TAKEN));
 	}
 }
