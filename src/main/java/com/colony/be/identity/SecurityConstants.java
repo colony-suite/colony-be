@@ -1,0 +1,24 @@
+package com.colony.be.identity;
+
+import java.util.List;
+
+/** Shared strings for the security baseline: public paths, CORS and error bodies. */
+public final class SecurityConstants {
+
+	private SecurityConstants() {
+	}
+
+	public static final String[] PUBLIC_PATHS = {
+			"/api/auth/signup", "/api/auth/login", "/api/auth/refresh",
+			"/oauth2/**", "/login/oauth2/**",
+			"/actuator/health", "/actuator/health/**",
+			"/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html"
+	};
+
+	public static final String CORS_PATH_PATTERN = "/api/**";
+	public static final List<String> CORS_ALLOWED_METHODS = List.of("GET", "POST", "OPTIONS");
+	public static final String CSRF_HEADER = "X-XSRF-TOKEN";
+	public static final List<String> CORS_ALLOWED_HEADERS = List.of("Content-Type", CSRF_HEADER);
+
+	public static final String UNAUTHORIZED_BODY = "{\"error\":\"unauthorized\"}";
+}
