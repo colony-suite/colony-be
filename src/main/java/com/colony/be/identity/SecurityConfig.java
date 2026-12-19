@@ -50,12 +50,17 @@ class SecurityConfig {
 				.authorizeHttpRequests(a -> a
 						.requestMatchers(SecurityConstants.PUBLIC_PATHS).permitAll()
 						.anyRequest().authenticated())
-				.exceptionHandling(e -> e.authenticationEntryPoint((req, res, ex) -> {
-					res.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-					res.setContentType(MediaType.APPLICATION_JSON_VALUE);
-					res.getWriter().write(SecurityConstants.UNAUTHORIZED_BODY);
-				}))
+				// both write JSON directly: no forward to /error, which would otherwise turn a CSRF 403 into a 401
+				.exceptionHandling(e -> e
+						.authenticationEntryPoint((req, res, ex) -> json(res, HttpServletResponse.SC_UNAUTHORIZED, SecurityConstants.UNAUTHORIZED_BODY))
+						.accessDeniedHandler((req, res, ex) -> json(res, HttpServletResponse.SC_FORBIDDEN, SecurityConstants.FORBIDDEN_BODY)))
 				.build();
+	}
+
+	private static void json(HttpServletResponse res, int status, String body) throws java.io.IOException {
+		res.setStatus(status);
+		res.setContentType(MediaType.APPLICATION_JSON_VALUE);
+		res.getWriter().write(body);
 	}
 
 	@Bean

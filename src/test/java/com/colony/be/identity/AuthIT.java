@@ -131,7 +131,8 @@ class AuthIT {
 	@Test
 	void loginWithoutCsrfIsForbidden() throws Exception {
 		mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content("{}"))
-				.andExpect(status().isForbidden());
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.error").value("forbidden"));
 	}
 
 	@Test

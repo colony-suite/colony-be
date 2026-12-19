@@ -12,7 +12,9 @@ public final class SecurityConstants {
 			"/api/auth/signup", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout",
 			"/oauth2/**", "/login/oauth2/**",
 			"/actuator/health", "/actuator/health/**",
-			"/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html"
+			"/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html",
+			// Boot's error page: if it needed auth, every error forwarded here would be masked as a 401
+			"/error"
 	};
 
 	public static final String CORS_PATH_PATTERN = "/api/**";
@@ -22,6 +24,8 @@ public final class SecurityConstants {
 
 	public static final String ERROR_UNAUTHORIZED = "unauthorized";
 	public static final String UNAUTHORIZED_BODY = "{\"error\":\"" + ERROR_UNAUTHORIZED + "\"}";
+	public static final String ERROR_FORBIDDEN = "forbidden";
+	public static final String FORBIDDEN_BODY = "{\"error\":\"" + ERROR_FORBIDDEN + "\"}";
 	public static final String ERROR_INVALID_CREDENTIALS = "invalid_credentials";
 	public static final String ERROR_TOO_MANY_ATTEMPTS = "too_many_attempts";
 
