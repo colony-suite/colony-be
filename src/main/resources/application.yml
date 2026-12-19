@@ -1,0 +1,10 @@
+spring:
+  docker:
+    compose:
+      skip:
+        in-tests: false # tests use the Compose Postgres
+  application:
+    name: colony-be
+  jpa:
+    hibernate:
+      ddl-auto: validate # schema is owned by Flyway (db/migration)
