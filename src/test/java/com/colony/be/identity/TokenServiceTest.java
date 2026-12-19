@@ -10,6 +10,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.colony.be.identity.internal.RefreshToken;
+import com.colony.be.identity.internal.RefreshTokenRepository;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;

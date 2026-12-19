@@ -1,5 +1,7 @@
 package com.colony.be.identity;
 
+import com.colony.be.identity.internal.RefreshToken;
+import com.colony.be.identity.internal.RefreshTokenRepository;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
