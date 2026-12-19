@@ -35,4 +35,23 @@ class AccountServiceTest {
 		when(users.saveAndFlush(any(User.class))).thenThrow(new DataIntegrityViolationException("dup"));
 		assertThrows(AccountService.DuplicateEmailException.class, () -> service.signup(request));
 	}
+
+	@Test
+	void authenticateMatchesNormalizedEmailAndPassword() {
+		var user = new User("Ada", "ada@example.com", encoder.encode("Passw0rd!"));
+		when(users.findByEmail("ada@example.com")).thenReturn(java.util.Optional.of(user));
+		assertEquals("ada@example.com", service.authenticate(" ADA@example.com", "Passw0rd!").orElseThrow().email());
+		assertTrue(service.authenticate("ada@example.com", "wrong").isEmpty());
+	}
+
+	@Test
+	void authenticateRejectsUnknownEmailSocialOnlyUserAndOverlongPassword() {
+		when(users.findByEmail(any())).thenReturn(java.util.Optional.empty());
+		assertTrue(service.authenticate("nobody@example.com", "Passw0rd!").isEmpty());
+
+		when(users.findByEmail("social@example.com")).thenReturn(java.util.Optional.of(new User("S", "social@example.com", null)));
+		assertTrue(service.authenticate("social@example.com", "Passw0rd!").isEmpty());
+
+		assertTrue(service.authenticate("ada@example.com", "é".repeat(40)).isEmpty()); // 80 bytes: BCrypt would throw
+	}
 }

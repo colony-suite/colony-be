@@ -5,14 +5,18 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.csrf.CsrfToken;
@@ -21,8 +25,10 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.WebUtils;
 
 @Configuration
+@EnableConfigurationProperties(AuthProperties.class)
 class SecurityConfig {
 
 	@Bean
@@ -31,7 +37,7 @@ class SecurityConfig {
 	}
 
 	@Bean
-	SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+	SecurityFilterChain filterChain(HttpSecurity http, TokenService tokens) throws Exception {
 		return http
 				.cors(c -> {})
 				// double-submit: JS reads the XSRF-TOKEN cookie and echoes it in X-XSRF-TOKEN
@@ -39,6 +45,7 @@ class SecurityConfig {
 						.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
 						.csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
 				.addFilterAfter(new CsrfCookieFilter(), CsrfFilter.class)
+				.addFilterBefore(new AccessTokenFilter(tokens), AnonymousAuthenticationFilter.class)
 				.sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 				.authorizeHttpRequests(a -> a
 						.requestMatchers(SecurityConstants.PUBLIC_PATHS).permitAll()
@@ -69,6 +76,30 @@ class SecurityConfig {
 		protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain)
 				throws java.io.IOException, jakarta.servlet.ServletException {
 			((CsrfToken) req.getAttribute(CsrfToken.class.getName())).getToken();
+			chain.doFilter(req, res);
+		}
+	}
+
+	/** Signs the request in when it carries a valid access cookie; otherwise it stays anonymous and gets a 401 where auth is needed. */
+	static class AccessTokenFilter extends OncePerRequestFilter {
+
+		private final TokenService tokens;
+
+		AccessTokenFilter(TokenService tokens) {
+			this.tokens = tokens;
+		}
+
+		@Override
+		protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain)
+				throws java.io.IOException, jakarta.servlet.ServletException {
+			var cookie = WebUtils.getCookie(req, SecurityConstants.ACCESS_COOKIE);
+			if (cookie != null) {
+				tokens.verifyAccessToken(cookie.getValue()).ifPresent(userId -> {
+					var context = SecurityContextHolder.createEmptyContext();
+					context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(userId.toString(), null, List.of()));
+					SecurityContextHolder.setContext(context);
+				});
+			}
 			chain.doFilter(req, res);
 		}
 	}

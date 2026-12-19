@@ -9,7 +9,7 @@ public final class SecurityConstants {
 	}
 
 	public static final String[] PUBLIC_PATHS = {
-			"/api/auth/signup", "/api/auth/login", "/api/auth/refresh",
+			"/api/auth/signup", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout",
 			"/oauth2/**", "/login/oauth2/**",
 			"/actuator/health", "/actuator/health/**",
 			"/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html"
@@ -20,5 +20,14 @@ public final class SecurityConstants {
 	public static final String CSRF_HEADER = "X-XSRF-TOKEN";
 	public static final List<String> CORS_ALLOWED_HEADERS = List.of("Content-Type", CSRF_HEADER);
 
-	public static final String UNAUTHORIZED_BODY = "{\"error\":\"unauthorized\"}";
+	public static final String ERROR_UNAUTHORIZED = "unauthorized";
+	public static final String UNAUTHORIZED_BODY = "{\"error\":\"" + ERROR_UNAUTHORIZED + "\"}";
+	public static final String ERROR_INVALID_CREDENTIALS = "invalid_credentials";
+	public static final String ERROR_TOO_MANY_ATTEMPTS = "too_many_attempts";
+
+	public static final String ACCESS_COOKIE = "access_token";
+	public static final String REFRESH_COOKIE = "refresh_token";
+	/** The refresh cookie is only sent to the auth endpoints, not on every API call. */
+	public static final String REFRESH_COOKIE_PATH = "/api/auth";
+	public static final String COOKIE_SAME_SITE = "Lax";
 }

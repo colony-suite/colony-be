@@ -16,5 +16,6 @@ public final class AccountConstants {
 	public static final int EMAIL_MAX_LENGTH = 254;
 
 	public static final String ERROR_VALIDATION_FAILED = "validation_failed";
+	public static final String ERROR_MALFORMED_REQUEST = "malformed_request";
 	public static final String ERROR_EMAIL_TAKEN = "email_taken";
 }

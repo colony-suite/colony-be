@@ -23,5 +23,13 @@ spring:
             client-secret: ${GITHUB_CLIENT_SECRET:unset}
             scope: read:user,user:email
 colony:
+  auth:
+    jwt-secret: ${COLONY_JWT_SECRET:} # >= 32 bytes; blank = random key per start (dev/tests only, prod requires it)
+    access-ttl: 15m
+    refresh-ttl: 1d
+    refresh-ttl-keep-logged-in: 30d
+    cookie-secure: ${COLONY_COOKIE_SECURE:true} # set false only for plain-http dev in browsers that refuse Secure on localhost
+    login-max-failures: 5
+    login-window: 15m
   cors:
     allowed-origins: ${COLONY_CORS_ORIGINS:} # comma-separated, one per tool frontend

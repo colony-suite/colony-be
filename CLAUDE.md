@@ -9,7 +9,7 @@ Colony backend (`colony-be`): Java 25, Spring Boot 4.2, PostgreSQL, Flyway, Grad
 - Swagger UI: `/swagger-ui.html` (OpenAPI at `/v3/api-docs`)
 
 ## Layout
-- `com.colony.be.identity`: login, tokens (not built yet). Stricter review; keep it free of account logic.
+- `com.colony.be.identity`: login, refresh, logout, tokens, rate limiting. Stricter review; keep it free of account logic (it asks `AccountService.authenticate`).
 - `com.colony.be.account`: account API.
 - Schema changes only via new Flyway files in `src/main/resources/db/migration` (`V<n>__name.sql`); never edit applied ones. Hibernate is `validate`-only.
 
