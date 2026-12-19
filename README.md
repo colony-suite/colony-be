@@ -12,6 +12,7 @@ Java 25, Spring Boot 4.2, PostgreSQL, Flyway. Contributing: see the
 docker compose up -d      # Postgres 17 (optional: bootRun starts it for you)
 ./gradlew bootRun
 curl localhost:8080/actuator/health
+# Swagger UI: http://localhost:8080/swagger-ui.html
 ./gradlew build           # build + tests (needs Docker)
 ```
 

@@ -6,6 +6,7 @@ Colony backend (`colony-be`): Java 25, Spring Boot 4.2, PostgreSQL, Flyway, Grad
 - `./gradlew bootRun` run (auto-starts Postgres via `compose.yaml`)
 - `./gradlew build` build + tests (needs Docker)
 - Health: `GET /actuator/health` (public; everything else needs auth)
+- Swagger UI: `/swagger-ui.html` (public; OpenAPI at `/v3/api-docs`)
 
 ## Layout
 - `com.colony.be.identity`: login, tokens, security. Stricter review; keep it free of account logic.
