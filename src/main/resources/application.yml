@@ -1,0 +1,22 @@
+spring:
+  docker:
+    compose:
+      skip:
+        in-tests: false # tests use the Compose Postgres
+  application:
+    name: colony-be
+  jpa:
+    hibernate:
+      ddl-auto: validate # schema is owned by Flyway (db/migration)
+  security:
+    oauth2:
+      client:
+        registration:
+          google:
+            client-id: ${GOOGLE_CLIENT_ID:unset}
+            client-secret: ${GOOGLE_CLIENT_SECRET:unset}
+            scope: openid,profile,email
+          github:
+            client-id: ${GITHUB_CLIENT_ID:unset}
+            client-secret: ${GITHUB_CLIENT_SECRET:unset}
+            scope: read:user,user:email
