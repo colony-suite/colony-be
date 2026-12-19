@@ -3,10 +3,13 @@ package com.colony.be.account;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
+import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -36,5 +39,10 @@ class AccountController {
 	@GetMapping("/me")
 	UserResponse me(Authentication auth) {
 		return accounts.get(UUID.fromString(auth.getName()));
+	}
+
+	@ExceptionHandler(AccountService.DuplicateEmailException.class)
+	ResponseEntity<Map<String, Object>> duplicate() {
+		return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", AccountConstants.ERROR_EMAIL_TAKEN));
 	}
 }

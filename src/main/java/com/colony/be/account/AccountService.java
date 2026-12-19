@@ -1,5 +1,7 @@
 package com.colony.be.account;
 
+import com.colony.be.account.internal.User;
+import com.colony.be.account.internal.UserRepository;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Optional;

@@ -1,4 +1,4 @@
-package com.colony.be.account;
+package com.colony.be.account.internal;
 
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
