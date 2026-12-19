@@ -26,5 +26,23 @@ Migrations live in `src/main/resources/db/migration` (Flyway, `V<n>__name.sql`).
 
 ## Layout
 
-- `com.colony.be.identity`: login, refresh, logout, access/refresh cookies, rate limiting (stricter review)
-- `com.colony.be.account`: account API
+A package-by-feature modular monolith. Each direct subpackage of `com.colony.be` is a
+[Spring Modulith](https://spring.io/projects/spring-modulith) module:
+
+```
+src/main/java/com/colony/be/
+├── ColonyBeApplication.java
+├── shared/      cross-cutting only (web/: JSON error format)
+├── identity/    security config, login/refresh/logout, tokens (stricter review); internal/ holds refresh tokens
+└── account/     users, signup, me; internal/ holds the entity and repository
+```
+
+Rules, checked on every build by `ModularityTests`:
+
+- A module's public API sits at its root. Entities and repositories go in `<module>/internal/`,
+  and no other module may import them.
+- Modules talk only through another module's public service or application events
+  (`@ApplicationModuleListener`). No module reads another module's tables. No dependency cycles.
+- To add a module, copy the shape of `account`.
+
+Dependency versions live in `gradle/libs.versions.toml`. Decisions are recorded in `docs/adr/`.

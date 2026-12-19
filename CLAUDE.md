@@ -9,8 +9,15 @@ Colony backend (`colony-be`): Java 25, Spring Boot 4.2, PostgreSQL, Flyway, Grad
 - Swagger UI: `/swagger-ui.html` (OpenAPI at `/v3/api-docs`)
 
 ## Layout
-- `com.colony.be.identity`: login, refresh, logout, tokens, rate limiting. Stricter review; keep it free of account logic (it asks `AccountService.authenticate`).
-- `com.colony.be.account`: account API.
+Package-by-feature modular monolith; each direct subpackage of `com.colony.be` is a Spring Modulith module (see `docs/adr/0002-modular-monolith.md`).
+- `identity`: security config, login/refresh/logout, tokens, rate limiting, OAuth. Stricter review; keep it free of account logic (it calls `AccountService.authenticate`).
+- `account`: users, signup, `me`.
+- `shared`: cross-cutting code only (`shared/web` = JSON error format). No feature logic.
+
+Module rules (enforced by `ModularityTests`, which runs on every build):
+- Public API at the module root; entities and repositories in `<module>/internal/`. Never import another module's `internal`.
+- Modules talk only via another module's public service or application events (`@ApplicationModuleListener`). No module reads another module's tables. No cycles.
+- New module: copy the shape of `account`.
 - Schema changes only via new Flyway files in `src/main/resources/db/migration` (`V<n>__name.sql`); never edit applied ones. Hibernate is `validate`-only.
 
 ## Rules
