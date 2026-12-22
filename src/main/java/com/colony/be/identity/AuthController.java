@@ -12,12 +12,13 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CookieValue;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Login, refresh and logout. Tokens travel only in HttpOnly cookies, never in a response body. */
+/** Login, refresh, logout and forgot password. Tokens travel only in HttpOnly cookies, never in a response body. */
 @RestController
 @RequestMapping("/api/auth")
 @RequiredArgsConstructor
@@ -27,6 +28,7 @@ class AuthController {
 	private final TokenService tokens;
 	private final LoginRateLimiter limiter;
 	private final SessionCookies cookies;
+	private final PasswordResetService resets;
 
 	@Operation(summary = "Log in with email and password; sets the access and refresh cookies")
 	@ApiResponse(responseCode = "200", description = "Logged in; body is the user")
@@ -72,6 +74,40 @@ class AuthController {
 			tokens.revoke(raw);
 		}
 		return ResponseEntity.noContent().headers(cookies.cleared()).build();
+	}
+
+	@Operation(summary = "Email a password reset link if the account exists; the answer is the same either way")
+	@ApiResponse(responseCode = "202", description = "Accepted (whether or not the email has an account)")
+	@ApiResponse(responseCode = "400", description = "Validation errors per field")
+	@ApiResponse(responseCode = "403", description = "Missing CSRF token")
+	@ApiResponse(responseCode = "429", description = "Too many requests for this email or from this IP; try again later")
+	@PostMapping("/forgot-password")
+	ResponseEntity<?> forgotPassword(@Valid @RequestBody ForgotPasswordRequest r, HttpServletRequest req) {
+		var byEmail = "forgot:" + AccountService.normalize(r.email());
+		var byIp = "forgot-ip:" + req.getRemoteAddr();
+		if (limiter.isBlocked(byEmail) || limiter.isBlocked(byIp)) {
+			return error(HttpStatus.TOO_MANY_REQUESTS, SecurityConstants.ERROR_TOO_MANY_ATTEMPTS);
+		}
+		limiter.recordFailure(byEmail); // every request counts, not just failures
+		limiter.recordFailure(byIp);
+		// off the request thread: the lookup, token insert and mail never show up in the response time
+		Thread.ofVirtual().start(() -> resets.request(r.email()));
+		return ResponseEntity.accepted().build();
+	}
+
+	@Operation(summary = "Set a new password with the emailed token; signs out every session")
+	@ApiResponse(responseCode = "204", description = "Password changed; every session revoked")
+	@ApiResponse(responseCode = "400", description = "Validation errors per field, or invalid_reset_token if the token is unknown, expired or used")
+	@ApiResponse(responseCode = "403", description = "Missing CSRF token")
+	@PostMapping("/reset-password")
+	ResponseEntity<Void> resetPassword(@Valid @RequestBody ResetPasswordRequest r) {
+		resets.reset(r.token(), r.newPassword());
+		return ResponseEntity.noContent().build();
+	}
+
+	@ExceptionHandler(PasswordResetService.InvalidResetTokenException.class)
+	ResponseEntity<Map<String, String>> invalidResetToken() {
+		return error(HttpStatus.BAD_REQUEST, SecurityConstants.ERROR_INVALID_RESET_TOKEN);
 	}
 
 	private static ResponseEntity<Map<String, String>> error(HttpStatus status, String code) {

@@ -121,4 +121,19 @@ class AccountServiceTest {
 		when(users.findById(id)).thenReturn(Optional.empty());
 		assertThrows(java.util.NoSuchElementException.class, () -> service.get(id));
 	}
+
+	@Test
+	void findByEmailNormalizesAndIsEmptyWhenUnknown() {
+		var user = stored(null);
+		when(users.findByEmail("ada@example.com")).thenReturn(Optional.of(user));
+		assertEquals(id, service.findByEmail(" ADA@Example.com ").orElseThrow().id());
+		assertTrue(service.findByEmail("nobody@example.com").isEmpty());
+	}
+
+	@Test
+	void resetPasswordStoresNewHashWithoutOldPassword() {
+		var user = stored(null); // a Google/GitHub-only user gets a first password
+		service.resetPassword(id, "N3wPassw0rd!");
+		assertTrue(encoder.matches("N3wPassw0rd!", user.getPasswordHash()));
+	}
 }

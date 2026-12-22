@@ -34,7 +34,7 @@ class TokenService {
 
 	private static final int MIN_SECRET_BYTES = 32;
 
-	private final SecureRandom random = new SecureRandom();
+	private static final SecureRandom RANDOM = new SecureRandom();
 	private final RefreshTokenRepository tokens;
 	private final AuthProperties props;
 	private final JwtEncoder encoder;
@@ -139,12 +139,17 @@ class TokenService {
 	}
 
 	private String save(UUID userId, UUID familyId, boolean keepLoggedIn, String userAgent, Instant sessionCreatedAt) {
-		var bytes = new byte[32];
-		random.nextBytes(bytes);
-		var raw = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+		var raw = randomToken();
 		var ttl = keepLoggedIn ? props.refreshTtlKeepLoggedIn() : props.refreshTtl();
 		tokens.save(new RefreshToken(userId, hash(raw), familyId, Instant.now().plus(ttl), keepLoggedIn, userAgent, sessionCreatedAt));
 		return raw;
+	}
+
+	/** 256 random bits, URL-safe: refresh and password reset tokens. */
+	static String randomToken() {
+		var bytes = new byte[32];
+		RANDOM.nextBytes(bytes);
+		return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
 	}
 
 	static String hash(String raw) {
@@ -159,7 +164,7 @@ class TokenService {
 		if (configured == null || configured.isBlank()) {
 			log.warn("colony.auth.jwt-secret is not set: using a random key, so sessions end on restart (dev only)");
 			var bytes = new byte[MIN_SECRET_BYTES];
-			random.nextBytes(bytes);
+			RANDOM.nextBytes(bytes);
 			return bytes;
 		}
 		var bytes = configured.getBytes(StandardCharsets.UTF_8);

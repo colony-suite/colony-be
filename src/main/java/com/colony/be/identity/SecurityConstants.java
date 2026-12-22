@@ -10,6 +10,7 @@ public final class SecurityConstants {
 
 	public static final String[] PUBLIC_PATHS = {
 			"/api/auth/signup", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout",
+			"/api/auth/forgot-password", "/api/auth/reset-password",
 			"/api/tools",
 			// Google/GitHub client login only; the provider endpoints under /oauth2/ have their own chain (OidcConfig)
 			"/oauth2/authorization/**", "/login/oauth2/**",
@@ -33,6 +34,8 @@ public final class SecurityConstants {
 	public static final String FORBIDDEN_BODY = "{\"error\":\"" + ERROR_FORBIDDEN + "\"}";
 	public static final String ERROR_INVALID_CREDENTIALS = "invalid_credentials";
 	public static final String ERROR_TOO_MANY_ATTEMPTS = "too_many_attempts";
+	/** Unknown, expired, used or replaced reset token: one answer for all of them. */
+	public static final String ERROR_INVALID_RESET_TOKEN = "invalid_reset_token";
 
 	public static final String ACCESS_COOKIE = "access_token";
 	public static final String REFRESH_COOKIE = "refresh_token";

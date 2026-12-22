@@ -7,6 +7,9 @@ spring:
         in-tests: false # tests use the Compose Postgres
   application:
     name: colony-be
+  mail: # dev: Mailpit from compose.yaml (UI http://localhost:8025); prod overrides in application-prod.yml
+    host: localhost
+    port: 1025
   jpa:
     hibernate:
       ddl-auto: validate # schema is owned by Flyway (db/migration)
@@ -46,6 +49,10 @@ colony:
     cookie-secure: ${COLONY_COOKIE_SECURE:true} # set false only for plain-http dev in browsers that refuse Secure on localhost
     login-max-failures: 5
     login-window: 15m
+    password-reset-ttl: 30m
+    password-reset-url: ${COLONY_FE_URL:http://localhost:5173}/reset-password # the emailed link adds ?token=
+  mail:
+    from: noreply@colony.com
   oidc:
     login-url: ${COLONY_FE_URL:http://localhost:5173}/login # authorize sends signed-out users here with ?continue=
     logout-url: ${COLONY_FE_URL:http://localhost:5173}/logout # end session hands over here with ?continue=
@@ -69,3 +76,7 @@ springdoc:
     csrf:
       enabled: true # Swagger UI echoes the XSRF-TOKEN cookie as X-XSRF-TOKEN, matching SecurityConfig
     display-request-duration: true
+management:
+  health:
+    mail:
+      enabled: false # mail is fire-and-forget; an SMTP outage must not mark the app DOWN

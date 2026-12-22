@@ -9,7 +9,7 @@ Java 25, Spring Boot 4.2, PostgreSQL, Flyway. Contributing: see the
 ## Run locally
 
 ```sh
-docker compose up -d      # Postgres 17 (optional: bootRun starts it for you)
+docker compose up -d      # Postgres 17 + Mailpit (optional: bootRun starts them for you)
 ./gradlew bootRun
 curl localhost:8080/actuator/health
 # Swagger UI: http://localhost:8080/swagger-ui.html
@@ -22,6 +22,11 @@ Nothing secret is committed. In dev, Spring Boot connects to the Compose databas
 Elsewhere set `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`.
 In prod also set `COLONY_JWT_SECRET` (32+ bytes), `COLONY_OIDC_SIGNING_KEY` and `COLONY_ISSUER`; the app refuses
 to start without them. See `.env.example`.
+
+Mail (password reset emails) goes out over SMTP from `colony.mail.from` (`noreply@colony.com`). In dev it goes to
+Mailpit from `compose.yaml` (SMTP `localhost:1025`): open http://localhost:8025 to read what was sent. In prod set
+`SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME` and `SPRING_MAIL_PASSWORD` (STARTTLS, auth); the app
+refuses to start without them. Reset links point at `COLONY_FE_URL` + `/reset-password`.
 
 Migrations live in `src/main/resources/db/migration` (Flyway, `V<n>__name.sql`).
 
