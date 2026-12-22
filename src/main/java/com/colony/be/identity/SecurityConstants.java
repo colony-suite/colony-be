@@ -10,7 +10,9 @@ public final class SecurityConstants {
 
 	public static final String[] PUBLIC_PATHS = {
 			"/api/auth/signup", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout",
-			"/oauth2/**", "/login/oauth2/**",
+			"/api/tools",
+			// Google/GitHub client login only; the provider endpoints under /oauth2/ have their own chain (OidcConfig)
+			"/oauth2/authorization/**", "/login/oauth2/**",
 			"/actuator/health", "/actuator/health/**",
 			"/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html",
 			// Boot's error page: if it needed auth, every error forwarded here would be masked as a 401
@@ -19,6 +21,9 @@ public final class SecurityConstants {
 
 	public static final String CORS_PATH_PATTERN = "/api/**";
 	public static final List<String> CORS_ALLOWED_METHODS = List.of("GET", "POST", "OPTIONS");
+	/** Called by tools (browser or server); bearer or client credentials, never cookies. */
+	public static final String[] OIDC_CORS_PATHS = {"/oauth2/token", "/oauth2/jwks", "/userinfo"};
+	public static final List<String> OIDC_CORS_ALLOWED_HEADERS = List.of("Authorization", "Content-Type");
 	public static final String CSRF_HEADER = "X-XSRF-TOKEN";
 	public static final List<String> CORS_ALLOWED_HEADERS = List.of("Content-Type", CSRF_HEADER);
 

@@ -28,6 +28,9 @@ import org.springframework.web.servlet.resource.TransformedResource;
 		- **Auth**: sign up, log in, refresh and log out. Sessions live in HttpOnly cookies \
 		(`access_token`, `refresh_token`), so there is no bearer token to paste here.
 		- **Account**: the signed-in user (`/api/auth/me`).
+		- **Tools**: the public catalogue (`/api/tools`) and the tools this account has signed in to (`/api/account/tools`).
+
+		Colony tools sign in through OpenID Connect (code + PKCE); discovery is at `/.well-known/openid-configuration`.
 
 		Every POST needs the CSRF header `X-XSRF-TOKEN`, copied from the `XSRF-TOKEN` cookie. \
 		This page sends it for you.

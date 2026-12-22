@@ -3,15 +3,19 @@ package com.colony.be.identity;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.net.URI;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.security.oauth2.server.authorization.autoconfigure.servlet.OAuth2AuthorizationServerProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.FactorGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -37,7 +41,9 @@ class SecurityConfig {
 		return new BCryptPasswordEncoder();
 	}
 
+	/** Everything outside the OIDC provider endpoints, which {@link OidcConfig} handles first. */
 	@Bean
+	@Order(2)
 	SecurityFilterChain filterChain(HttpSecurity http, TokenService tokens) throws Exception {
 		return http
 				.cors(c -> {})
@@ -68,7 +74,8 @@ class SecurityConfig {
 	}
 
 	@Bean
-	CorsConfigurationSource corsConfigurationSource(@Value("${colony.cors.allowed-origins:}") List<String> origins) {
+	CorsConfigurationSource corsConfigurationSource(@Value("${colony.cors.allowed-origins:}") List<String> origins,
+			OAuth2AuthorizationServerProperties oidc) {
 		var cors = new CorsConfiguration();
 		cors.setAllowedOrigins(origins.stream().filter(o -> !o.isBlank()).toList());
 		cors.setAllowedMethods(SecurityConstants.CORS_ALLOWED_METHODS);
@@ -76,6 +83,17 @@ class SecurityConfig {
 		cors.setAllowCredentials(true);
 		var source = new UrlBasedCorsConfigurationSource();
 		source.registerCorsConfiguration(SecurityConstants.CORS_PATH_PATTERN, cors);
+
+		// a tool's browser code may call these from the origin it redirects back to, so derive origins from redirect URIs
+		var tools = new CorsConfiguration();
+		tools.setAllowedOrigins(oidc.getClient().values().stream()
+				.flatMap(c -> c.getRegistration().getRedirectUris().stream())
+				.map(URI::create).map(u -> u.getScheme() + "://" + u.getAuthority()).distinct().toList());
+		tools.setAllowedMethods(SecurityConstants.CORS_ALLOWED_METHODS);
+		tools.setAllowedHeaders(SecurityConstants.OIDC_CORS_ALLOWED_HEADERS);
+		for (var path : SecurityConstants.OIDC_CORS_PATHS) {
+			source.registerCorsConfiguration(path, tools);
+		}
 		return source;
 	}
 
@@ -103,9 +121,13 @@ class SecurityConfig {
 				throws java.io.IOException, jakarta.servlet.ServletException {
 			var cookie = WebUtils.getCookie(req, SecurityConstants.ACCESS_COOKIE);
 			if (cookie != null) {
-				tokens.verifyAccessToken(cookie.getValue()).ifPresent(userId -> {
+				tokens.verifyAccessToken(cookie.getValue()).ifPresent(t -> {
+					// the authorization server reads auth_time from this factor.
+					// ponytail: that is when the cookie was issued (login or refresh), not the original login; carry the
+					// login time through the refresh family if a tool ever needs max_age
+					var factor = FactorGrantedAuthority.withAuthority(FactorGrantedAuthority.PASSWORD_AUTHORITY).issuedAt(t.issuedAt()).build();
 					var context = SecurityContextHolder.createEmptyContext();
-					context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(userId.toString(), null, List.of()));
+					context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(t.userId().toString(), null, List.of(factor)));
 					SecurityContextHolder.setContext(context);
 				});
 			}
