@@ -12,5 +12,8 @@ record AuthProperties(
 		Duration refreshTtlKeepLoggedIn,
 		boolean cookieSecure,
 		int loginMaxFailures,
-		Duration loginWindow) {
+		Duration loginWindow,
+		Duration passwordResetTtl,
+		/** The colony-fe reset page; the emailed link adds {@code ?token=}. */
+		String passwordResetUrl) {
 }

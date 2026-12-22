@@ -74,6 +74,20 @@ public class AccountService {
 		return UserResponse.of(user);
 	}
 
+	/** The user with this email (any case), or empty. */
+	public Optional<UserResponse> findByEmail(String email) {
+		return users.findByEmail(normalize(email)).map(UserResponse::of);
+	}
+
+	/**
+	 * Stores a new password without checking the old one: for a verified reset ({@code identity}), which also revokes
+	 * the sessions. Also gives a Google/GitHub-only user a first password.
+	 */
+	@Transactional
+	public void resetPassword(UUID id, String newPassword) {
+		users.findById(id).orElseThrow().changePassword(encoder.encode(newPassword));
+	}
+
 	/** Checks the current password, then stores the new one. Revoking other sessions is the caller's job ({@code identity}). */
 	@Transactional
 	public void changePassword(UUID id, String currentPassword, String newPassword) {

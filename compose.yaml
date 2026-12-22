@@ -14,6 +14,12 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+  # dev mail catcher: SMTP on 1025, web UI on http://localhost:8025
+  mailpit:
+    image: axllent/mailpit
+    ports:
+      - "1025:1025"
+      - "8025:8025"
 
 volumes:
   pgdata:
