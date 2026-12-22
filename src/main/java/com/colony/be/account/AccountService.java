@@ -54,7 +54,8 @@ public class AccountService {
 		return user.filter(u -> encoder.matches(password, u.getPasswordHash())).map(UserResponse::of);
 	}
 
-	UserResponse get(UUID id) {
+	/** The user by id; throws if there is none. Used by {@code identity} for OIDC claims. */
+	public UserResponse get(UUID id) {
 		return users.findById(id).map(UserResponse::of).orElseThrow();
 	}
 

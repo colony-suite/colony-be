@@ -40,14 +40,15 @@ class TokenServiceTest {
 	@Test
 	void accessTokenRoundTripsAndRejectsTamperingAndForeignKeys() {
 		var token = service.accessToken(userId);
-		assertEquals(Optional.of(userId), service.verifyAccessToken(token));
+		assertEquals(Optional.of(userId), service.verifyAccessToken(token).map(TokenService.AccessToken::userId));
+		assertTrue(service.verifyAccessToken(token).orElseThrow().issuedAt() != null);
 		assertTrue(service.verifyAccessToken(token.substring(0, token.length() - 2) + "xx").isEmpty());
 		assertTrue(service.verifyAccessToken("garbage").isEmpty());
 		// signed by another key
 		assertTrue(new TokenService(repo, props(null, Duration.ofMinutes(15))).verifyAccessToken(token).isEmpty());
 		// a configured secret works the same way
 		var configured = new TokenService(repo, props("x".repeat(32), Duration.ofMinutes(15)));
-		assertEquals(Optional.of(userId), configured.verifyAccessToken(configured.accessToken(userId)));
+		assertEquals(Optional.of(userId), configured.verifyAccessToken(configured.accessToken(userId)).map(TokenService.AccessToken::userId));
 	}
 
 	@Test

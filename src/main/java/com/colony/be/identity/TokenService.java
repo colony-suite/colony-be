@@ -56,10 +56,14 @@ class TokenService {
 		return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue();
 	}
 
-	/** The user id for a valid, unexpired access token signed by us. */
-	Optional<UUID> verifyAccessToken(String token) {
+	record AccessToken(UUID userId, Instant issuedAt) {
+	}
+
+	/** The user id and issue time of a valid, unexpired access token signed by us. */
+	Optional<AccessToken> verifyAccessToken(String token) {
 		try {
-			return Optional.of(UUID.fromString(decoder.decode(token).getSubject()));
+			var jwt = decoder.decode(token);
+			return Optional.of(new AccessToken(UUID.fromString(jwt.getSubject()), jwt.getIssuedAt()));
 		} catch (JwtException | IllegalArgumentException | NullPointerException e) {
 			return Optional.empty();
 		}

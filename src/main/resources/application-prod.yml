@@ -6,3 +6,10 @@ springdoc:
 colony:
   auth:
     jwt-secret: ${COLONY_JWT_SECRET} # no default: prod fails to start without it
+  oidc:
+    signing-key: ${COLONY_OIDC_SIGNING_KEY} # no default: tokens must survive restarts
+spring:
+  security:
+    oauth2:
+      authorizationserver:
+        issuer: ${COLONY_ISSUER} # no default: tools pin this value
