@@ -10,8 +10,9 @@ Colony backend (`colony-be`): Java 25, Spring Boot 4.2, PostgreSQL, Flyway, Grad
 
 ## Layout
 Package-by-feature modular monolith; each direct subpackage of `com.colony.be` is a Spring Modulith module (see `docs/adr/0002-modular-monolith.md`).
-- `identity`: security config, login/refresh/logout, tokens, rate limiting, OAuth. Stricter review; keep it free of account logic (it calls `AccountService.authenticate`).
+- `identity`: security config, login/refresh/logout, tokens, rate limiting, OAuth, OIDC provider (`OidcConfig`, ADR 0003). Stricter review; keep it free of account logic (it calls `AccountService.authenticate`).
 - `account`: users, signup, `me`.
+- `tools`: tool catalogue and per-account tool sign-ins (listens to `identity.ToolSignedIn`).
 - `shared`: cross-cutting code only (`shared/web` = JSON error format). No feature logic.
 
 Module rules (enforced by `ModularityTests`, which runs on every build):
