@@ -20,10 +20,11 @@ curl localhost:8080/actuator/health
 
 Nothing secret is committed. In dev, Spring Boot connects to the Compose database automatically.
 Elsewhere set `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`.
+In prod also set `COLONY_JWT_SECRET` (32+ bytes; the app refuses to start without it). See `.env.example`.
 
 Migrations live in `src/main/resources/db/migration` (Flyway, `V<n>__name.sql`).
 
 ## Layout
 
-- `com.colony.be.identity`: login and tokens, not built yet (stricter review)
+- `com.colony.be.identity`: login, refresh, logout, access/refresh cookies, rate limiting (stricter review)
 - `com.colony.be.account`: account API

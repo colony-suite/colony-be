@@ -1,0 +1,16 @@
+package com.colony.be.identity;
+
+import java.time.Duration;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+/** {@code colony.auth.*}; defaults live in application.yml. */
+@ConfigurationProperties("colony.auth")
+record AuthProperties(
+		String jwtSecret,
+		Duration accessTtl,
+		Duration refreshTtl,
+		Duration refreshTtlKeepLoggedIn,
+		boolean cookieSecure,
+		int loginMaxFailures,
+		Duration loginWindow) {
+}

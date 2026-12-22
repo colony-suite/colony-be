@@ -60,7 +60,8 @@ class SignupIT {
 	@Test
 	void signupWithoutCsrfIsForbidden() throws Exception {
 		mvc.perform(post("/api/auth/signup").contentType(MediaType.APPLICATION_JSON).content("{}"))
-				.andExpect(status().isForbidden());
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.error").value("forbidden"));
 	}
 
 	@Test

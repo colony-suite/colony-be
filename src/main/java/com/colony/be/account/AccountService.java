@@ -1,18 +1,29 @@
 package com.colony.be.account;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
-import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 @Service
-@RequiredArgsConstructor
 public class AccountService {
+
+	/** BCrypt only reads 72 bytes and Spring rejects longer input, so longer passwords can never match. */
+	private static final int BCRYPT_MAX_BYTES = 72;
 
 	private final UserRepository users;
 	private final PasswordEncoder encoder;
+	/** Checked when the email is unknown so both failure paths cost one BCrypt round (no timing oracle). */
+	private final String dummyHash;
+
+	AccountService(UserRepository users, PasswordEncoder encoder) {
+		this.users = users;
+		this.encoder = encoder;
+		this.dummyHash = encoder.encode(UUID.randomUUID().toString());
+	}
 
 	public static String normalize(String email) {
 		return email.trim().toLowerCase(Locale.ROOT);
@@ -26,6 +37,19 @@ public class AccountService {
 			// the unique constraint on email is the source of truth, so there is no check-then-insert race
 			throw new DuplicateEmailException();
 		}
+	}
+
+	/** The user if email and password match; empty for any bad credential, without saying which part was wrong. */
+	public Optional<UserResponse> authenticate(String email, String password) {
+		if (password.getBytes(StandardCharsets.UTF_8).length > BCRYPT_MAX_BYTES) {
+			return Optional.empty();
+		}
+		var user = users.findByEmail(normalize(email)).filter(u -> u.getPasswordHash() != null);
+		if (user.isEmpty()) {
+			encoder.matches(password, dummyHash);
+			return Optional.empty();
+		}
+		return user.filter(u -> encoder.matches(password, u.getPasswordHash())).map(UserResponse::of);
 	}
 
 	UserResponse get(UUID id) {
