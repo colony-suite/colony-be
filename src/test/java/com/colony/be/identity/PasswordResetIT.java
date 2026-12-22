@@ -94,7 +94,7 @@ class PasswordResetIT {
 		var m = sent.get(nth - 1);
 		assertEquals("noreply@colony.com", m.getFrom());
 		assertEquals(PasswordResetService.RESET_SUBJECT, m.getSubject());
-		assertTrue(m.getText().contains("http://localhost:5173/reset-password?token="));
+		assertTrue(m.getText().contains("http://localhost:4200/reset-password?token="));
 		return m.getText().replaceAll("(?s).*\\?token=(\\S+).*", "$1");
 	}
 

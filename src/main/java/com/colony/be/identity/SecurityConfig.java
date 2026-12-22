@@ -19,6 +19,14 @@ import org.springframework.security.core.authority.FactorGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.client.endpoint.OAuth2AccessTokenResponseClient;
+import org.springframework.security.oauth2.client.endpoint.OAuth2AuthorizationCodeGrantRequest;
+import org.springframework.security.oauth2.client.endpoint.RestClientAuthorizationCodeTokenResponseClient;
+import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.security.oauth2.client.userinfo.OAuth2UserRequest;
+import org.springframework.security.oauth2.client.userinfo.OAuth2UserService;
+import org.springframework.security.oauth2.client.web.HttpSessionOAuth2AuthorizedClientRepository;
+import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.authentication.session.NullAuthenticatedSessionStrategy;
@@ -41,10 +49,22 @@ class SecurityConfig {
 		return new BCryptPasswordEncoder();
 	}
 
+	@Bean
+	OAuth2AccessTokenResponseClient<OAuth2AuthorizationCodeGrantRequest> socialTokenClient() {
+		return new RestClientAuthorizationCodeTokenResponseClient();
+	}
+
+	@Bean
+	OAuth2UserService<OAuth2UserRequest, OAuth2User> socialUserService() {
+		return new SocialLogin.UserService();
+	}
+
 	/** Everything outside the OIDC provider endpoints, which {@link OidcConfig} handles first. */
 	@Bean
 	@Order(2)
-	SecurityFilterChain filterChain(HttpSecurity http, TokenService tokens) throws Exception {
+	SecurityFilterChain filterChain(HttpSecurity http, TokenService tokens, SocialLogin social, AuthProperties props,
+			ClientRegistrationRepository clients, OAuth2AccessTokenResponseClient<OAuth2AuthorizationCodeGrantRequest> socialTokenClient,
+			OAuth2UserService<OAuth2UserRequest, OAuth2User> socialUserService) throws Exception {
 		return http
 				.cors(c -> {})
 				// double-submit: JS reads the XSRF-TOKEN cookie and echoes it in X-XSRF-TOKEN
@@ -60,6 +80,16 @@ class SecurityConfig {
 				.authorizeHttpRequests(a -> a
 						.requestMatchers(SecurityConstants.PUBLIC_PATHS).permitAll()
 						.anyRequest().authenticated())
+				// Google/GitHub: /oauth2/authorization/{id} starts it, /login/oauth2/code/{id} is the callback
+				.oauth2Login(o -> o
+						.loginPage(props.frontendUrl() + "/login") // no generated login page here
+						.authorizationEndpoint(a -> a.authorizationRequestResolver(social.resolver(clients)))
+						.tokenEndpoint(t -> t.accessTokenResponseClient(socialTokenClient))
+						.userInfoEndpoint(u -> u.userService(socialUserService))
+						// the default keeps every authorized client in memory forever; this one goes with the session
+						.authorizedClientRepository(new HttpSessionOAuth2AuthorizedClientRepository())
+						.successHandler(social)
+						.failureHandler(social))
 				// both write JSON directly: no forward to /error, which would otherwise turn a CSRF 403 into a 401
 				.exceptionHandling(e -> e
 						.authenticationEntryPoint((req, res, ex) -> json(res, HttpServletResponse.SC_UNAUTHORIZED, SecurityConstants.UNAUTHORIZED_BODY))

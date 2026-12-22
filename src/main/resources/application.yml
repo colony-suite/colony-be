@@ -50,12 +50,13 @@ colony:
     login-max-failures: 5
     login-window: 15m
     password-reset-ttl: 30m
-    password-reset-url: ${COLONY_FE_URL:http://localhost:5173}/reset-password # the emailed link adds ?token=
+    password-reset-url: ${COLONY_FE_URL:http://localhost:4200}/reset-password # the emailed link adds ?token=
+    frontend-url: ${COLONY_FE_URL:http://localhost:4200} # Google/GitHub sign-in lands on /dashboard; failures go to /login?error=
   mail:
     from: noreply@colony.com
   oidc:
-    login-url: ${COLONY_FE_URL:http://localhost:5173}/login # authorize sends signed-out users here with ?continue=
-    logout-url: ${COLONY_FE_URL:http://localhost:5173}/logout # end session hands over here with ?continue=
+    login-url: ${COLONY_FE_URL:http://localhost:4200}/login # authorize sends signed-out users here with ?continue=
+    logout-url: ${COLONY_FE_URL:http://localhost:4200}/logout # end session hands over here with ?continue=
     signing-key: ${COLONY_OIDC_SIGNING_KEY:} # RSA private key, PKCS#8 PEM; blank = random key per start (dev/tests only)
   tools:
     catalogue:

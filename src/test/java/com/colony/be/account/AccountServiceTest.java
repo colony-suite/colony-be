@@ -8,6 +8,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.colony.be.account.internal.LinkedIdentity;
+import com.colony.be.account.internal.LinkedIdentityRepository;
 import com.colony.be.account.internal.User;
 import com.colony.be.account.internal.UserRepository;
 import java.util.Optional;
@@ -20,9 +22,10 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 class AccountServiceTest {
 
 	UserRepository users = mock(UserRepository.class);
+	LinkedIdentityRepository identities = mock(LinkedIdentityRepository.class);
 	BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 	ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
-	AccountService service = new AccountService(users, encoder, events);
+	AccountService service = new AccountService(users, identities, encoder, events);
 	UUID id = UUID.randomUUID();
 
 	User stored(String passwordHash) {
@@ -135,5 +138,89 @@ class AccountServiceTest {
 		var user = stored(null); // a Google/GitHub-only user gets a first password
 		service.resetPassword(id, "N3wPassw0rd!");
 		assertTrue(encoder.matches("N3wPassw0rd!", user.getPasswordHash()));
+	}
+
+	// --- Google/GitHub sign-in
+
+	@Test
+	void knownIdentitySignsInItsUserWithoutChanges() {
+		var user = stored(encoder.encode("Passw0rd!"));
+		when(identities.findByProviderAndProviderUserId("github", "42")).thenReturn(Optional.of(new LinkedIdentity(id, "github", "42")));
+		var r = service.signInWithProvider("github", "42", null, "Other", null);
+		assertEquals(id, r.user().id());
+		assertEquals(false, r.revokeSessions());
+		assertTrue(user.getPasswordHash() != null);
+		org.mockito.Mockito.verify(identities, org.mockito.Mockito.never()).save(any());
+	}
+
+	@Test
+	void newIdentityWithoutVerifiedEmailIsRefused() {
+		when(identities.findByProviderAndProviderUserId(any(), any())).thenReturn(Optional.empty());
+		assertThrows(AccountService.NoVerifiedEmailException.class, () -> service.signInWithProvider("github", "42", null, "Ada", null));
+		assertThrows(AccountService.NoVerifiedEmailException.class, () -> service.signInWithProvider("github", "42", " ", "Ada", null));
+		org.mockito.Mockito.verify(users, org.mockito.Mockito.never()).save(any());
+	}
+
+	@Test
+	void newIdentityCreatesVerifiedPasswordlessAccountAndLinksIt() {
+		when(identities.findByProviderAndProviderUserId(any(), any())).thenReturn(Optional.empty());
+		when(users.findByEmail("ada@example.com")).thenReturn(Optional.empty());
+		when(users.save(any(User.class))).thenAnswer(i -> {
+			User u = i.getArgument(0);
+			org.springframework.test.util.ReflectionTestUtils.setField(u, "id", id);
+			return u;
+		});
+		var r = service.signInWithProvider("google", "sub-1", "Ada@Example.com", " Ada L ", "https://img/a.png");
+		assertEquals("ada@example.com", r.user().email());
+		assertEquals("Ada L", r.user().name());
+		assertEquals("https://img/a.png", r.user().avatarUrl());
+		assertTrue(r.user().emailVerified());
+		assertEquals(false, r.revokeSessions());
+		var created = org.mockito.ArgumentCaptor.forClass(User.class);
+		org.mockito.Mockito.verify(users).save(created.capture());
+		assertEquals(null, created.getValue().getPasswordHash());
+		var link = org.mockito.ArgumentCaptor.forClass(LinkedIdentity.class);
+		org.mockito.Mockito.verify(identities).save(link.capture());
+		assertEquals(id, link.getValue().getUserId());
+		assertEquals("google", link.getValue().getProvider());
+		assertEquals("sub-1", link.getValue().getProviderUserId());
+	}
+
+	@Test
+	void missingNameFallsBackToEmailAndLongValuesAreCut() {
+		when(identities.findByProviderAndProviderUserId(any(), any())).thenReturn(Optional.empty());
+		when(users.findByEmail(any())).thenReturn(Optional.empty());
+		when(users.save(any(User.class))).thenAnswer(i -> i.getArgument(0));
+		assertEquals("ada", service.signInWithProvider("github", "1", "ada@example.com", null, null).user().name());
+		var r = service.signInWithProvider("github", "2", "ada@example.com", "x".repeat(150), "https://" + "a".repeat(2050));
+		assertEquals(100, r.user().name().length());
+		assertEquals(null, r.user().avatarUrl());
+	}
+
+	@Test
+	void verifiedExistingAccountIsLinkedAndKeepsItsPassword() {
+		var user = stored(encoder.encode("Passw0rd!"));
+		user.verifyEmail();
+		when(identities.findByProviderAndProviderUserId(any(), any())).thenReturn(Optional.empty());
+		when(users.findByEmail("ada@example.com")).thenReturn(Optional.of(user));
+		var r = service.signInWithProvider("google", "sub-1", "ada@example.com", "Someone", "https://img/x.png");
+		assertEquals(id, r.user().id());
+		assertEquals("Ada", r.user().name()); // the profile is left alone
+		assertEquals(false, r.revokeSessions());
+		assertTrue(encoder.matches("Passw0rd!", user.getPasswordHash()));
+		org.mockito.Mockito.verify(users, org.mockito.Mockito.never()).save(any());
+		org.mockito.Mockito.verify(identities).save(any(LinkedIdentity.class));
+	}
+
+	@Test
+	void unverifiedExistingAccountLosesPasswordAndSessionsOnLinking() {
+		var user = stored(encoder.encode("Passw0rd!"));
+		when(identities.findByProviderAndProviderUserId(any(), any())).thenReturn(Optional.empty());
+		when(users.findByEmail("ada@example.com")).thenReturn(Optional.of(user));
+		var r = service.signInWithProvider("github", "42", "ada@example.com", "Ada", null);
+		assertEquals(id, r.user().id());
+		assertTrue(r.revokeSessions());
+		assertTrue(r.user().emailVerified());
+		assertEquals(null, user.getPasswordHash());
 	}
 }
