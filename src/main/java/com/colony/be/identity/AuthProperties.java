@@ -15,5 +15,7 @@ record AuthProperties(
 		Duration loginWindow,
 		Duration passwordResetTtl,
 		/** The colony-fe reset page; the emailed link adds {@code ?token=}. */
-		String passwordResetUrl) {
+		String passwordResetUrl,
+		/** colony-fe: Google/GitHub sign-in lands here, and failures go to its /login with ?error=. */
+		String frontendUrl) {
 }

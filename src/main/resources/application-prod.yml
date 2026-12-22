@@ -20,5 +20,13 @@ spring:
       mail.smtp.starttls.required: true
   security:
     oauth2:
+      client:
+        registration: # no defaults: prod fails to start without real Google and GitHub apps
+          google:
+            client-id: ${GOOGLE_CLIENT_ID}
+            client-secret: ${GOOGLE_CLIENT_SECRET}
+          github:
+            client-id: ${GITHUB_CLIENT_ID}
+            client-secret: ${GITHUB_CLIENT_SECRET}
       authorizationserver:
         issuer: ${COLONY_ISSUER} # no default: tools pin this value

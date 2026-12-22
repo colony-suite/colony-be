@@ -44,6 +44,10 @@ public class User {
 		this.passwordHash = passwordHash;
 	}
 
+	public void verifyEmail() {
+		this.emailVerified = true;
+	}
+
 	@PrePersist
 	void onCreate() {
 		createdAt = updatedAt = Instant.now();

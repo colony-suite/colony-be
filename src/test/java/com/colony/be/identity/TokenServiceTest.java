@@ -28,7 +28,7 @@ class TokenServiceTest {
 
 	static AuthProperties props(String secret, Duration accessTtl) {
 		return new AuthProperties(secret, accessTtl, Duration.ofDays(1), Duration.ofDays(30), true, 5, Duration.ofMinutes(15),
-				Duration.ofMinutes(30), "http://fe/reset-password");
+				Duration.ofMinutes(30), "http://fe/reset-password", "http://fe");
 	}
 
 	TokenService service = new TokenService(repo, props(null, Duration.ofMinutes(15)));

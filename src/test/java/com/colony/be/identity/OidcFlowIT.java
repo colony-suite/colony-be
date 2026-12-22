@@ -134,7 +134,7 @@ class OidcFlowIT {
 	void signedOutAuthorizeRedirectsToColonyLoginWithContinue() throws Exception {
 		var location = mvc.perform(authorize("openid", challenge("v".repeat(43))))
 				.andExpect(status().is3xxRedirection()).andReturn().getResponse().getRedirectedUrl();
-		assertThat(location).startsWith("http://localhost:5173/login?continue=");
+		assertThat(location).startsWith("http://localhost:4200/login?continue=");
 		var back = URLDecoder.decode(param(location, "continue"), StandardCharsets.UTF_8);
 		assertThat(back).startsWith("http://localhost/oauth2/authorize?").contains("client_id=cache", "code_challenge=");
 	}
@@ -220,7 +220,7 @@ class OidcFlowIT {
 						.queryParam("post_logout_redirect_uri", POST_LOGOUT).queryParam("state", "bye")
 						.cookie(new Cookie("access_token", s.accessCookie())))
 				.andExpect(status().is3xxRedirection()).andReturn().getResponse().getRedirectedUrl();
-		assertThat(location).startsWith("http://localhost:5173/logout?continue=");
+		assertThat(location).startsWith("http://localhost:4200/logout?continue=");
 		assertThat(URLDecoder.decode(param(location, "continue"), StandardCharsets.UTF_8)).isEqualTo(POST_LOGOUT + "?state=bye");
 	}
 
@@ -231,12 +231,6 @@ class OidcFlowIT {
 		mvc.perform(get("/connect/logout").queryParam("id_token_hint", idToken).queryParam("post_logout_redirect_uri", "https://evil.example/")
 						.cookie(new Cookie("access_token", s.accessCookie())))
 				.andExpect(status().isBadRequest());
-	}
-
-	@Test
-	void socialClientLoginPathIsStillPublic() throws Exception {
-		// 404, not 401: the path skips auth; oauth2Login itself is wired up in #3 part 3
-		mvc.perform(get("/oauth2/authorization/google")).andExpect(status().isNotFound());
 	}
 
 	@Test

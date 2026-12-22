@@ -54,6 +54,36 @@ Rules, checked on every build by `ModularityTests`:
 
 Dependency versions live in `gradle/libs.versions.toml`. Decisions are recorded in `docs/adr/`.
 
+## Sign in with Google and GitHub
+
+colony-fe links its buttons to `GET /oauth2/authorization/google` or `/oauth2/authorization/github`, optionally with
+`?continue=<url>` (a colony-fe page, or this server's `/oauth2/authorize` URL when a tool's sign-in sent the user to log
+in; anything else is ignored). The provider calls back to `/login/oauth2/code/{google|github}`. On success the backend
+sets the same `access_token`/`refresh_token` cookies as password login ("keep me logged in") and redirects to
+`continue` or `COLONY_FE_URL/dashboard`. On failure it redirects to `COLONY_FE_URL/login?error=<code>` (plus `continue` if
+there was one): `access_denied` (cancelled at the provider), `email_unverified` (no verified email for a new
+account), or `oauth_failed` (anything else, e.g. bad state).
+
+The first sign-in creates the account from the provider's name, verified email and avatar; later ones find it through
+`linked_identities`. A verified email that matches an existing account links to it. If that account had never
+verified its email, linking clears its password and signs out its sessions (it can set a new one via forgot password).
+
+**Google** (console.cloud.google.com → APIs & Services → Credentials → OAuth client ID, type "Web application"):
+authorized redirect URIs `http://localhost:8080/login/oauth2/code/google` (dev) and
+`https://<api host>/login/oauth2/code/google` (prod).
+
+**GitHub** (github.com/settings/developers → OAuth Apps → New): authorization callback URL
+`http://localhost:8080/login/oauth2/code/github` (dev); create a second app for prod with
+`https://<api host>/login/oauth2/code/github` (a GitHub OAuth app has one callback URL).
+
+When colony-fe proxies `/oauth2/authorization` and `/login/oauth2` (same origin, like `/api`), the redirect URI is
+built from its host instead: register `http://localhost:4200/login/oauth2/code/{google|github}` for dev.
+
+Put the IDs and secrets in `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`
+(`.env` in dev). In prod the app refuses to start without them. Behind a proxy, the redirect URI is built from the
+request: set `server.forward-headers-strategy` for your proxy, and only if the proxy overwrites the client's
+`X-Forwarded-*` headers (otherwise clients could spoof their IP, which the login rate limit uses).
+
 ## Colony tools: sign in with Colony (OIDC)
 
 `colony-be` is an OpenID Connect provider. A tool is a standard OIDC client using the authorization code flow

@@ -1,5 +1,7 @@
 package com.colony.be.account;
 
+import com.colony.be.account.internal.LinkedIdentity;
+import com.colony.be.account.internal.LinkedIdentityRepository;
 import com.colony.be.account.internal.User;
 import com.colony.be.account.internal.UserRepository;
 import java.nio.charset.StandardCharsets;
@@ -20,14 +22,19 @@ public class AccountService {
 	/** BCrypt only reads 72 bytes and Spring rejects longer input, so longer passwords can never match. */
 	private static final int BCRYPT_MAX_BYTES = 72;
 
+	private static final int NAME_MAX = 100;
+	private static final int AVATAR_URL_MAX = 2048;
+
 	private final UserRepository users;
+	private final LinkedIdentityRepository identities;
 	private final PasswordEncoder encoder;
 	private final ApplicationEventPublisher events;
 	/** Checked when the email is unknown so both failure paths cost one BCrypt round (no timing oracle). */
 	private final String dummyHash;
 
-	AccountService(UserRepository users, PasswordEncoder encoder, ApplicationEventPublisher events) {
+	AccountService(UserRepository users, LinkedIdentityRepository identities, PasswordEncoder encoder, ApplicationEventPublisher events) {
 		this.users = users;
+		this.identities = identities;
 		this.encoder = encoder;
 		this.events = events;
 		this.dummyHash = encoder.encode(UUID.randomUUID().toString());
@@ -58,6 +65,56 @@ public class AccountService {
 			return Optional.empty();
 		}
 		return user.filter(u -> encoder.matches(password, u.getPasswordHash())).map(UserResponse::of);
+	}
+
+	/**
+	 * Google/GitHub sign-in. A known identity signs in its user. Otherwise the provider's verified email links to the
+	 * account with that email, or creates one from the provider's name, email and avatar. An account whose email was
+	 * never verified loses its password on linking, so whoever signed up with someone else's email can't keep access;
+	 * {@link ProviderSignIn#revokeSessions()} tells the caller to sign it out everywhere too.
+	 *
+	 * @param verifiedEmail the email only if the provider verified it, else null
+	 * @throws NoVerifiedEmailException for a new identity without a verified email
+	 */
+	// ponytail: two first sign-ins racing for one identity hit the unique constraint and the loser gets an error; retry if seen
+	@Transactional
+	public ProviderSignIn signInWithProvider(String provider, String providerUserId, String verifiedEmail, String name, String avatarUrl) {
+		var linked = identities.findByProviderAndProviderUserId(provider, providerUserId);
+		if (linked.isPresent()) {
+			return new ProviderSignIn(UserResponse.of(users.findById(linked.get().getUserId()).orElseThrow()), false);
+		}
+		if (verifiedEmail == null || verifiedEmail.isBlank()) {
+			throw new NoVerifiedEmailException();
+		}
+		var email = normalize(verifiedEmail);
+		var existing = users.findByEmail(email);
+		var revoke = existing.isPresent() && !existing.get().isEmailVerified();
+		var user = existing.orElseGet(() -> {
+			var created = new User(displayName(name, email), email, null);
+			if (avatarUrl != null && avatarUrl.length() <= AVATAR_URL_MAX) {
+				created.updateProfile(created.getName(), avatarUrl);
+			}
+			return users.save(created);
+		});
+		if (revoke) {
+			user.changePassword(null);
+		}
+		user.verifyEmail();
+		identities.save(new LinkedIdentity(user.getId(), provider, providerUserId));
+		return new ProviderSignIn(UserResponse.of(user), revoke);
+	}
+
+	private static String displayName(String name, String email) {
+		var n = name == null || name.isBlank() ? email.substring(0, email.indexOf('@')) : name.trim();
+		return n.length() > NAME_MAX ? n.substring(0, NAME_MAX) : n;
+	}
+
+	/** @param revokeSessions the account was taken over from an unverified signup: sign out all its sessions */
+	public record ProviderSignIn(UserResponse user, boolean revokeSessions) {
+	}
+
+	/** The provider gave no verified email for an identity Colony doesn't know yet. */
+	public static class NoVerifiedEmailException extends RuntimeException {
 	}
 
 	/** The user by id; throws {@link NoSuchElementException} if there is none (e.g. deleted, access token not yet expired). */
@@ -102,7 +159,7 @@ public class AccountService {
 		events.publishEvent(new AccountDeleted(id, Instant.now()));
 	}
 
-	// ponytail: a social-only user (no password) can't pass this; accept a fresh login instead once social login exists (#3)
+	// ponytail: a social-only user (no password) can't pass this; they can set one via forgot password, or accept a fresh login here
 	private User checkPassword(UUID id, String password) {
 		var user = users.findById(id).orElseThrow();
 		if (user.getPasswordHash() == null || password.getBytes(StandardCharsets.UTF_8).length > BCRYPT_MAX_BYTES
