@@ -33,3 +33,8 @@ colony:
     login-window: 15m
   cors:
     allowed-origins: ${COLONY_CORS_ORIGINS:} # comma-separated, one per tool frontend
+springdoc:
+  swagger-ui:
+    csrf:
+      enabled: true # Swagger UI echoes the XSRF-TOKEN cookie as X-XSRF-TOKEN, matching SecurityConfig
+    display-request-duration: true

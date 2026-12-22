@@ -1,0 +1,54 @@
+/* Colony "Slate & Clay" look for Swagger UI; tokens copied from colony-fe src/styles.css (light theme). */
+@import url("https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap");
+
+body { margin: 0; background: #F7F4F0; }
+.swagger-ui, .swagger-ui .info .title, .swagger-ui .opblock-tag, .swagger-ui .opblock .opblock-summary-description,
+.swagger-ui .btn, .swagger-ui label, .swagger-ui table, .swagger-ui .parameter__name, .swagger-ui .response-col_status,
+.swagger-ui .tab li, .swagger-ui .markdown p, .swagger-ui .info p, .swagger-ui .info li, .swagger-ui select, .swagger-ui input {
+  font-family: Inter, system-ui, sans-serif; color: #26313A;
+}
+.swagger-ui code, .swagger-ui pre, .swagger-ui .microlight, .swagger-ui textarea,
+.swagger-ui .opblock .opblock-summary-path, .swagger-ui .opblock .opblock-summary-path__deprecated {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+}
+.swagger-ui a, .swagger-ui .info a { color: #A65D3C; }
+.swagger-ui .markdown code, .swagger-ui .renderedMarkdown code { color: #A65D3C; background: #EFEAE3; border-radius: 6px; padding: 1px 6px; }
+
+/* Top bar: Colony lockup instead of the Swagger logo; the spec-URL box is noise with one API. */
+.swagger-ui .topbar { background: #F7F4F0; border-bottom: 1px solid #DDD5CA; padding: 6px 0; }
+/* dark-mode toggle hidden too: these styles are light-only */
+.swagger-ui .topbar .link svg, .swagger-ui .topbar .download-url-wrapper, .swagger-ui .topbar .dark-mode-toggle { display: none; }
+.swagger-ui .topbar .link::before {
+  content: ""; display: block; width: 150px; height: 56px;
+  background: url("COLONY_LOGO") left center / contain no-repeat;
+}
+
+/* Header */
+.swagger-ui .info .title { font-family: Fraunces, Georgia, serif; font-weight: 500; color: #33404A; }
+.swagger-ui .info .title small { background: #EFEAE3; border-radius: 999px; }
+.swagger-ui .info .title small pre { color: #46525C; }
+.swagger-ui .info .title small.version-stamp { background: #C77D5B; }
+.swagger-ui .info .title small.version-stamp pre { color: #FFFFFF; }
+.swagger-ui .scheme-container { background: #FFFFFF; box-shadow: 0 1px 2px rgba(38, 49, 58, .08); }
+
+/* Endpoint cards */
+.swagger-ui .opblock-tag { color: #33404A; border-bottom-color: #DDD5CA; }
+.swagger-ui .opblock { border-radius: 12px; box-shadow: 0 1px 2px rgba(38, 49, 58, .08); }
+.swagger-ui .opblock .opblock-summary-method { border-radius: 999px; font-family: Inter, system-ui, sans-serif; }
+.swagger-ui .opblock.opblock-post { background: rgba(199, 125, 91, .08); border-color: #C77D5B; }
+.swagger-ui .opblock.opblock-post .opblock-summary { border-color: #C77D5B; }
+.swagger-ui .opblock.opblock-post .opblock-summary-method { background: #C77D5B; }
+.swagger-ui .opblock.opblock-get { background: rgba(157, 176, 186, .14); border-color: #9DB0BA; }
+.swagger-ui .opblock.opblock-get .opblock-summary { border-color: #9DB0BA; }
+.swagger-ui .opblock.opblock-get .opblock-summary-method { background: #33404A; }
+.swagger-ui .opblock .opblock-section-header { background: rgba(255, 255, 255, .7); box-shadow: none; }
+
+/* Buttons: Colony pills */
+.swagger-ui .btn { border-radius: 999px; box-shadow: none; }
+.swagger-ui .btn.execute { background: #33404A; border-color: #33404A; color: #F7F4F0; }
+.swagger-ui .btn.execute:hover { filter: brightness(1.12); }
+.swagger-ui .btn.authorize { color: #A65D3C; border-color: #C77D5B; }
+.swagger-ui .btn.authorize svg { fill: #A65D3C; }
+.swagger-ui .btn.try-out__btn { border-color: #33404A; color: #33404A; }
+.swagger-ui .btn.cancel { border-color: #A65D3C; color: #A65D3C; }
+.swagger-ui :focus-visible { outline: 2px solid #C77D5B; outline-offset: 2px; }
