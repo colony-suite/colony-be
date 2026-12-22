@@ -82,6 +82,15 @@ class AuthIT {
 				.andExpect(status().isOk()).andExpect(jsonPath("$.email").value(email));
 	}
 
+	/** A logged-in request must leave the XSRF-TOKEN cookie alone, or the browser's next POST is a 403. */
+	@Test
+	void loggedInRequestKeepsCsrfCookie() throws Exception {
+		var access = value(login(signup(), PASSWORD, false).andExpect(status().isOk()), "access_token");
+		mvc.perform(csrf(get("/api/auth/me")).cookie(new Cookie("access_token", access)))
+				.andExpect(status().isOk())
+				.andExpect(cookie().doesNotExist("XSRF-TOKEN"));
+	}
+
 	@Test
 	void keepLoggedInGivesThirtyDayRefreshCookie() throws Exception {
 		login(signup(), PASSWORD, true).andExpect(status().isOk())

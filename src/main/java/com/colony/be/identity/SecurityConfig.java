@@ -17,6 +17,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
+import org.springframework.security.web.authentication.session.NullAuthenticatedSessionStrategy;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.csrf.CsrfToken;
@@ -43,7 +44,10 @@ class SecurityConfig {
 				// double-submit: JS reads the XSRF-TOKEN cookie and echoes it in X-XSRF-TOKEN
 				.csrf(c -> c
 						.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
-						.csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
+						.csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
+						// AccessTokenFilter signs the user in on every request; the default strategy would read that
+						// as a new login and delete the XSRF-TOKEN cookie, so the browser's next POST got a 403
+						.sessionAuthenticationStrategy(new NullAuthenticatedSessionStrategy()))
 				.addFilterAfter(new CsrfCookieFilter(), CsrfFilter.class)
 				.addFilterBefore(new AccessTokenFilter(tokens), AnonymousAuthenticationFilter.class)
 				.sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
