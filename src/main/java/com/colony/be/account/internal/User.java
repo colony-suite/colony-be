@@ -25,12 +25,22 @@ public class User {
 	private String email;
 	private String passwordHash;
 	private boolean emailVerified;
+	private String avatarUrl;
 	private Instant createdAt;
 	private Instant updatedAt;
 
 	public User(String name, String email, String passwordHash) {
 		this.name = name;
 		this.email = email;
+		this.passwordHash = passwordHash;
+	}
+
+	public void updateProfile(String name, String avatarUrl) {
+		this.name = name;
+		this.avatarUrl = avatarUrl;
+	}
+
+	public void changePassword(String passwordHash) {
 		this.passwordHash = passwordHash;
 	}
 

@@ -110,6 +110,9 @@ class SecurityConfig {
 	/** Signs the request in when it carries a valid access cookie; otherwise it stays anonymous and gets a 401 where auth is needed. */
 	static class AccessTokenFilter extends OncePerRequestFilter {
 
+		/** The request's refresh token family (the {@code sid} claim), when its access token has one. */
+		static final String SESSION_ATTRIBUTE = AccessTokenFilter.class.getName() + ".session";
+
 		private final TokenService tokens;
 
 		AccessTokenFilter(TokenService tokens) {
@@ -128,6 +131,10 @@ class SecurityConfig {
 					var factor = FactorGrantedAuthority.withAuthority(FactorGrantedAuthority.PASSWORD_AUTHORITY).issuedAt(t.issuedAt()).build();
 					var context = SecurityContextHolder.createEmptyContext();
 					context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(t.userId().toString(), null, List.of(factor)));
+					// a request attribute, not auth details: the authorization server serializes the Authentication into its tables
+					if (t.sessionId() != null) {
+						req.setAttribute(SESSION_ATTRIBUTE, t.sessionId());
+					}
 					SecurityContextHolder.setContext(context);
 				});
 			}

@@ -1,5 +1,7 @@
 package com.colony.be.identity.internal;
 
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -18,4 +20,20 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, UUID
 	@Modifying
 	@Query("update RefreshToken t set t.revoked = true where t.familyId = :familyId")
 	void revokeFamily(UUID familyId);
+
+	/** One row per active session: rotated tokens are marked used, so only the family's newest one is left. */
+	List<RefreshToken> findByUserIdAndUsedFalseAndRevokedFalseAndExpiresAtAfterOrderByCreatedAtDesc(UUID userId, Instant now);
+
+	/** 0 if the family isn't this user's (or doesn't exist). */
+	@Modifying
+	@Query("update RefreshToken t set t.revoked = true where t.userId = :userId and t.familyId = :familyId and t.revoked = false")
+	int revokeFamily(UUID userId, UUID familyId);
+
+	@Modifying
+	@Query("update RefreshToken t set t.revoked = true where t.userId = :userId and t.familyId <> :keep and t.revoked = false")
+	void revokeOtherFamilies(UUID userId, UUID keep);
+
+	@Modifying
+	@Query("update RefreshToken t set t.revoked = true where t.userId = :userId and t.revoked = false")
+	void revokeAll(UUID userId);
 }

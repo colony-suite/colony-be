@@ -2,6 +2,8 @@ package com.colony.be.shared.web;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.NoSuchElementException;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -14,6 +16,7 @@ class ApiExceptionHandler {
 
 	static final String ERROR_VALIDATION_FAILED = "validation_failed";
 	static final String ERROR_MALFORMED_REQUEST = "malformed_request";
+	static final String ERROR_NOT_FOUND = "not_found";
 
 	@ExceptionHandler(MethodArgumentNotValidException.class)
 	ResponseEntity<Map<String, Object>> invalid(MethodArgumentNotValidException e) {
@@ -26,5 +29,11 @@ class ApiExceptionHandler {
 	@ExceptionHandler(HttpMessageNotReadableException.class)
 	ResponseEntity<Map<String, Object>> unreadable() {
 		return ResponseEntity.badRequest().body(Map.of("error", ERROR_MALFORMED_REQUEST));
+	}
+
+	/** A lookup came up empty, e.g. an access cookie that outlived its deleted account. */
+	@ExceptionHandler(NoSuchElementException.class)
+	ResponseEntity<Map<String, Object>> notFound() {
+		return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", ERROR_NOT_FOUND));
 	}
 }

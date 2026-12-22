@@ -27,12 +27,21 @@ public class RefreshToken {
 	private boolean used;
 	private boolean revoked;
 	private boolean keepLoggedIn;
+	private String userAgent;
+	/** When the family (the login) started; the same on every token rotated from it. */
+	private Instant sessionCreatedAt;
+	/** When this token was issued: for the family's active token, the session's last refresh. */
+	private Instant createdAt;
 
-	public RefreshToken(UUID userId, String tokenHash, UUID familyId, Instant expiresAt, boolean keepLoggedIn) {
+	public RefreshToken(UUID userId, String tokenHash, UUID familyId, Instant expiresAt, boolean keepLoggedIn,
+			String userAgent, Instant sessionCreatedAt) {
 		this.userId = userId;
 		this.tokenHash = tokenHash;
 		this.familyId = familyId;
 		this.expiresAt = expiresAt;
 		this.keepLoggedIn = keepLoggedIn;
+		this.userAgent = userAgent;
+		this.createdAt = Instant.now();
+		this.sessionCreatedAt = sessionCreatedAt == null ? createdAt : sessionCreatedAt;
 	}
 }

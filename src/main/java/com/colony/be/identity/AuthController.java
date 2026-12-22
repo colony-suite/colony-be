@@ -6,13 +6,10 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
-import java.time.Duration;
 import java.util.Map;
-import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -29,7 +26,7 @@ class AuthController {
 	private final AccountService accounts;
 	private final TokenService tokens;
 	private final LoginRateLimiter limiter;
-	private final AuthProperties props;
+	private final SessionCookies cookies;
 
 	@Operation(summary = "Log in with email and password; sets the access and refresh cookies")
 	@ApiResponse(responseCode = "200", description = "Logged in; body is the user")
@@ -49,8 +46,8 @@ class AuthController {
 		}
 		limiter.reset(key);
 		UserResponse u = user.get();
-		var refresh = tokens.issueRefreshToken(u.id(), r.keep());
-		return ResponseEntity.ok().headers(sessionCookies(u.id(), refresh, r.keep())).body(u);
+		var issued = tokens.issueRefreshToken(u.id(), r.keep(), SessionCookies.userAgent(req.getHeader(HttpHeaders.USER_AGENT)));
+		return ResponseEntity.ok().headers(cookies.issue(u.id(), issued.familyId(), issued.refreshToken(), r.keep())).body(u);
 	}
 
 	@Operation(summary = "Swap the refresh cookie for a new access and refresh cookie")
@@ -60,11 +57,11 @@ class AuthController {
 	ResponseEntity<?> refresh(@CookieValue(name = SecurityConstants.REFRESH_COOKIE, required = false) String raw) {
 		var rotated = raw == null ? java.util.Optional.<TokenService.Rotated>empty() : tokens.rotate(raw);
 		if (rotated.isEmpty()) {
-			return ResponseEntity.status(HttpStatus.UNAUTHORIZED).headers(clearedCookies())
+			return ResponseEntity.status(HttpStatus.UNAUTHORIZED).headers(cookies.cleared())
 					.body(Map.of("error", SecurityConstants.ERROR_UNAUTHORIZED));
 		}
 		var r = rotated.get();
-		return ResponseEntity.noContent().headers(sessionCookies(r.userId(), r.refreshToken(), r.keepLoggedIn())).build();
+		return ResponseEntity.noContent().headers(cookies.issue(r.userId(), r.familyId(), r.refreshToken(), r.keepLoggedIn())).build();
 	}
 
 	@Operation(summary = "Log out: revoke the refresh token and clear both cookies")
@@ -74,35 +71,10 @@ class AuthController {
 		if (raw != null) {
 			tokens.revoke(raw);
 		}
-		return ResponseEntity.noContent().headers(clearedCookies()).build();
+		return ResponseEntity.noContent().headers(cookies.cleared()).build();
 	}
 
 	private static ResponseEntity<Map<String, String>> error(HttpStatus status, String code) {
 		return ResponseEntity.status(status).body(Map.of("error", code));
-	}
-
-	private HttpHeaders sessionCookies(UUID userId, String refreshToken, boolean keepLoggedIn) {
-		var headers = new HttpHeaders();
-		headers.add(HttpHeaders.SET_COOKIE, cookie(SecurityConstants.ACCESS_COOKIE, tokens.accessToken(userId), "/", props.accessTtl()));
-		// without "keep me logged in" the refresh cookie dies with the browser session (server still caps it at refreshTtl)
-		headers.add(HttpHeaders.SET_COOKIE, cookie(SecurityConstants.REFRESH_COOKIE, refreshToken, SecurityConstants.REFRESH_COOKIE_PATH,
-				keepLoggedIn ? props.refreshTtlKeepLoggedIn() : null));
-		return headers;
-	}
-
-	private HttpHeaders clearedCookies() {
-		var headers = new HttpHeaders();
-		headers.add(HttpHeaders.SET_COOKIE, cookie(SecurityConstants.ACCESS_COOKIE, "", "/", Duration.ZERO));
-		headers.add(HttpHeaders.SET_COOKIE, cookie(SecurityConstants.REFRESH_COOKIE, "", SecurityConstants.REFRESH_COOKIE_PATH, Duration.ZERO));
-		return headers;
-	}
-
-	private String cookie(String name, String value, String path, Duration maxAge) {
-		var cookie = ResponseCookie.from(name, value).httpOnly(true).secure(props.cookieSecure())
-				.sameSite(SecurityConstants.COOKIE_SAME_SITE).path(path);
-		if (maxAge != null) {
-			cookie.maxAge(maxAge);
-		}
-		return cookie.build().toString();
 	}
 }

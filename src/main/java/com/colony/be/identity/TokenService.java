@@ -10,6 +10,7 @@ import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import javax.crypto.spec.SecretKeySpec;
@@ -47,23 +48,32 @@ class TokenService {
 		this.decoder = NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS256).build();
 	}
 
-	record Rotated(UUID userId, String refreshToken, boolean keepLoggedIn) {
+	static final String SESSION_CLAIM = "sid";
+
+	record Issued(String refreshToken, UUID familyId) {
 	}
 
-	String accessToken(UUID userId) {
+	record Rotated(UUID userId, String refreshToken, UUID familyId, boolean keepLoggedIn) {
+	}
+
+	/** {@code sid} is the refresh token family, so requests know which session they belong to. */
+	String accessToken(UUID userId, UUID familyId) {
 		var now = Instant.now();
-		var claims = JwtClaimsSet.builder().subject(userId.toString()).issuedAt(now).expiresAt(now.plus(props.accessTtl())).build();
+		var claims = JwtClaimsSet.builder().subject(userId.toString()).claim(SESSION_CLAIM, familyId.toString())
+				.issuedAt(now).expiresAt(now.plus(props.accessTtl())).build();
 		return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue();
 	}
 
-	record AccessToken(UUID userId, Instant issuedAt) {
+	/** {@code sessionId} is null for tokens issued before the {@code sid} claim existed. */
+	record AccessToken(UUID userId, UUID sessionId, Instant issuedAt) {
 	}
 
-	/** The user id and issue time of a valid, unexpired access token signed by us. */
+	/** The user id, session and issue time of a valid, unexpired access token signed by us. */
 	Optional<AccessToken> verifyAccessToken(String token) {
 		try {
 			var jwt = decoder.decode(token);
-			return Optional.of(new AccessToken(UUID.fromString(jwt.getSubject()), jwt.getIssuedAt()));
+			var sid = jwt.getClaimAsString(SESSION_CLAIM);
+			return Optional.of(new AccessToken(UUID.fromString(jwt.getSubject()), sid == null ? null : UUID.fromString(sid), jwt.getIssuedAt()));
 		} catch (JwtException | IllegalArgumentException | NullPointerException e) {
 			return Optional.empty();
 		}
@@ -71,8 +81,9 @@ class TokenService {
 
 	/** Starts a new token family (one per login) and returns the raw token for the cookie. */
 	@Transactional
-	String issueRefreshToken(UUID userId, boolean keepLoggedIn) {
-		return save(userId, UUID.randomUUID(), keepLoggedIn);
+	Issued issueRefreshToken(UUID userId, boolean keepLoggedIn, String userAgent) {
+		var family = UUID.randomUUID();
+		return new Issued(save(userId, family, keepLoggedIn, userAgent, null), family);
 	}
 
 	/**
@@ -92,8 +103,8 @@ class TokenService {
 		if (token.getExpiresAt().isBefore(Instant.now())) {
 			return Optional.empty();
 		}
-		var next = save(token.getUserId(), token.getFamilyId(), token.isKeepLoggedIn());
-		return Optional.of(new Rotated(token.getUserId(), next, token.isKeepLoggedIn()));
+		var next = save(token.getUserId(), token.getFamilyId(), token.isKeepLoggedIn(), token.getUserAgent(), token.getSessionCreatedAt());
+		return Optional.of(new Rotated(token.getUserId(), next, token.getFamilyId(), token.isKeepLoggedIn()));
 	}
 
 	/** Logout: revokes the token's whole family. Unknown tokens are ignored. */
@@ -102,12 +113,37 @@ class TokenService {
 		tokens.findByTokenHash(hash(raw)).ifPresent(t -> tokens.revokeFamily(t.getFamilyId()));
 	}
 
-	private String save(UUID userId, UUID familyId, boolean keepLoggedIn) {
+	/** The user's signed-in sessions, newest activity first. {@code current} may be null. */
+	@Transactional(readOnly = true)
+	List<SessionResponse> sessions(UUID userId, UUID current) {
+		return tokens.findByUserIdAndUsedFalseAndRevokedFalseAndExpiresAtAfterOrderByCreatedAtDesc(userId, Instant.now()).stream()
+				.map(t -> new SessionResponse(t.getFamilyId(), t.getUserAgent(), t.getSessionCreatedAt(), t.getCreatedAt(),
+						t.getFamilyId().equals(current)))
+				.toList();
+	}
+
+	/** False if the session isn't the user's or doesn't exist. */
+	@Transactional
+	boolean revokeSession(UUID userId, UUID familyId) {
+		return tokens.revokeFamily(userId, familyId) > 0;
+	}
+
+	/** Every session but {@code keep}; all of them if {@code keep} is null (an access token from before {@code sid}). */
+	@Transactional
+	void revokeOtherSessions(UUID userId, UUID keep) {
+		if (keep == null) {
+			tokens.revokeAll(userId);
+		} else {
+			tokens.revokeOtherFamilies(userId, keep);
+		}
+	}
+
+	private String save(UUID userId, UUID familyId, boolean keepLoggedIn, String userAgent, Instant sessionCreatedAt) {
 		var bytes = new byte[32];
 		random.nextBytes(bytes);
 		var raw = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
 		var ttl = keepLoggedIn ? props.refreshTtlKeepLoggedIn() : props.refreshTtl();
-		tokens.save(new RefreshToken(userId, hash(raw), familyId, Instant.now().plus(ttl), keepLoggedIn));
+		tokens.save(new RefreshToken(userId, hash(raw), familyId, Instant.now().plus(ttl), keepLoggedIn, userAgent, sessionCreatedAt));
 		return raw;
 	}
 
