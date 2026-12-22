@@ -20,7 +20,7 @@ public final class SecurityConstants {
 	};
 
 	public static final String CORS_PATH_PATTERN = "/api/**";
-	public static final List<String> CORS_ALLOWED_METHODS = List.of("GET", "POST", "OPTIONS");
+	public static final List<String> CORS_ALLOWED_METHODS = List.of("GET", "POST", "PATCH", "DELETE", "OPTIONS");
 	/** Called by tools (browser or server); bearer or client credentials, never cookies. */
 	public static final String[] OIDC_CORS_PATHS = {"/oauth2/token", "/oauth2/jwks", "/userinfo"};
 	public static final List<String> OIDC_CORS_ALLOWED_HEADERS = List.of("Authorization", "Content-Type");

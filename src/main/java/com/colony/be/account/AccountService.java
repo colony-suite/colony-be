@@ -3,12 +3,16 @@ package com.colony.be.account;
 import com.colony.be.account.internal.User;
 import com.colony.be.account.internal.UserRepository;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.Locale;
+import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class AccountService {
@@ -18,12 +22,14 @@ public class AccountService {
 
 	private final UserRepository users;
 	private final PasswordEncoder encoder;
+	private final ApplicationEventPublisher events;
 	/** Checked when the email is unknown so both failure paths cost one BCrypt round (no timing oracle). */
 	private final String dummyHash;
 
-	AccountService(UserRepository users, PasswordEncoder encoder) {
+	AccountService(UserRepository users, PasswordEncoder encoder, ApplicationEventPublisher events) {
 		this.users = users;
 		this.encoder = encoder;
+		this.events = events;
 		this.dummyHash = encoder.encode(UUID.randomUUID().toString());
 	}
 
@@ -54,11 +60,48 @@ public class AccountService {
 		return user.filter(u -> encoder.matches(password, u.getPasswordHash())).map(UserResponse::of);
 	}
 
-	/** The user by id; throws if there is none. Used by {@code identity} for OIDC claims. */
+	/** The user by id; throws {@link NoSuchElementException} if there is none (e.g. deleted, access token not yet expired). */
 	public UserResponse get(UUID id) {
 		return users.findById(id).map(UserResponse::of).orElseThrow();
 	}
 
+	@Transactional
+	UserResponse updateProfile(UUID id, UpdateProfileRequest r) {
+		var user = users.findById(id).orElseThrow();
+		var name = r.name() == null ? user.getName() : r.name().trim();
+		var avatar = r.avatarUrl() == null ? user.getAvatarUrl() : r.avatarUrl().isEmpty() ? null : r.avatarUrl();
+		user.updateProfile(name, avatar);
+		return UserResponse.of(user);
+	}
+
+	/** Checks the current password, then stores the new one. Revoking other sessions is the caller's job ({@code identity}). */
+	@Transactional
+	public void changePassword(UUID id, String currentPassword, String newPassword) {
+		var user = checkPassword(id, currentPassword);
+		user.changePassword(encoder.encode(newPassword));
+	}
+
+	/** Checks the password and deletes the user; tokens, linked identities and tool sign-ins go with it (ON DELETE CASCADE). */
+	@Transactional
+	public void delete(UUID id, String password) {
+		users.delete(checkPassword(id, password));
+		events.publishEvent(new AccountDeleted(id, Instant.now()));
+	}
+
+	// ponytail: a social-only user (no password) can't pass this; accept a fresh login instead once social login exists (#3)
+	private User checkPassword(UUID id, String password) {
+		var user = users.findById(id).orElseThrow();
+		if (user.getPasswordHash() == null || password.getBytes(StandardCharsets.UTF_8).length > BCRYPT_MAX_BYTES
+				|| !encoder.matches(password, user.getPasswordHash())) {
+			throw new InvalidPasswordException();
+		}
+		return user;
+	}
+
 	static class DuplicateEmailException extends RuntimeException {
+	}
+
+	/** The given current password is wrong. */
+	public static class InvalidPasswordException extends RuntimeException {
 	}
 }

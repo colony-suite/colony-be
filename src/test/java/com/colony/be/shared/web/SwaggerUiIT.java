@@ -44,4 +44,17 @@ class SwaggerUiIT {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.info.title").value("Colony Backend"));
 	}
+
+	@Test
+	void apiDocsListAccountEndpoints() throws Exception {
+		mvc.perform(get("/v3/api-docs"))
+				.andExpect(jsonPath("$.paths['/api/account/me'].get").exists())
+				.andExpect(jsonPath("$.paths['/api/account/me'].patch").exists())
+				.andExpect(jsonPath("$.paths['/api/account/password'].post").exists())
+				.andExpect(jsonPath("$.paths['/api/account/sessions'].get").exists())
+				.andExpect(jsonPath("$.paths['/api/account/sessions/{id}'].delete").exists())
+				.andExpect(jsonPath("$.paths['/api/account/sessions/revoke-others'].post").exists())
+				.andExpect(jsonPath("$.paths['/api/account/export'].get").exists())
+				.andExpect(jsonPath("$.paths['/api/account'].delete").exists());
+	}
 }

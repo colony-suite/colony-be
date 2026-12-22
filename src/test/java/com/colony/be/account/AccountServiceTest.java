@@ -10,7 +10,10 @@ import static org.mockito.Mockito.when;
 
 import com.colony.be.account.internal.User;
 import com.colony.be.account.internal.UserRepository;
+import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
@@ -18,7 +21,16 @@ class AccountServiceTest {
 
 	UserRepository users = mock(UserRepository.class);
 	BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
-	AccountService service = new AccountService(users, encoder);
+	ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+	AccountService service = new AccountService(users, encoder, events);
+	UUID id = UUID.randomUUID();
+
+	User stored(String passwordHash) {
+		var user = new User("Ada", "ada@example.com", passwordHash);
+		org.springframework.test.util.ReflectionTestUtils.setField(user, "id", id);
+		when(users.findById(id)).thenReturn(Optional.of(user));
+		return user;
+	}
 	SignupRequest request = new SignupRequest("Ada", "  Ada@Example.COM ", "Passw0rd!", true);
 
 	@Test
@@ -55,5 +67,58 @@ class AccountServiceTest {
 		assertTrue(service.authenticate("social@example.com", "Passw0rd!").isEmpty());
 
 		assertTrue(service.authenticate("ada@example.com", "é".repeat(40)).isEmpty()); // 80 bytes: BCrypt would throw
+	}
+
+	@Test
+	void updateProfileChangesOnlyGivenFieldsAndEmptyAvatarClears() {
+		var user = stored(null);
+		var r = service.updateProfile(id, new UpdateProfileRequest(null, "https://example.com/a.png"));
+		assertEquals("Ada", r.name());
+		assertEquals("https://example.com/a.png", r.avatarUrl());
+
+		r = service.updateProfile(id, new UpdateProfileRequest("  Grace ", null));
+		assertEquals("Grace", r.name());
+		assertEquals("https://example.com/a.png", user.getAvatarUrl());
+
+		assertEquals(null, service.updateProfile(id, new UpdateProfileRequest(null, "")).avatarUrl());
+	}
+
+	@Test
+	void changePasswordNeedsTheCurrentOne() {
+		var user = stored(encoder.encode("Passw0rd!"));
+		service.changePassword(id, "Passw0rd!", "N3w-passw0rd");
+		assertTrue(encoder.matches("N3w-passw0rd", user.getPasswordHash()));
+
+		assertThrows(AccountService.InvalidPasswordException.class, () -> service.changePassword(id, "Passw0rd!", "Other-1pass"));
+		assertThrows(AccountService.InvalidPasswordException.class, () -> service.changePassword(id, "é".repeat(40), "Other-1pass"));
+		assertTrue(encoder.matches("N3w-passw0rd", user.getPasswordHash()));
+	}
+
+	@Test
+	void socialOnlyUserCantChangePasswordOrDeleteWithOne() {
+		stored(null);
+		assertThrows(AccountService.InvalidPasswordException.class, () -> service.changePassword(id, "Passw0rd!", "N3w-passw0rd"));
+		assertThrows(AccountService.InvalidPasswordException.class, () -> service.delete(id, "Passw0rd!"));
+		org.mockito.Mockito.verify(users, org.mockito.Mockito.never()).delete(any());
+	}
+
+	@Test
+	void deleteChecksPasswordThenRemovesUserAndPublishesEvent() {
+		var user = stored(encoder.encode("Passw0rd!"));
+		assertThrows(AccountService.InvalidPasswordException.class, () -> service.delete(id, "wrong"));
+		org.mockito.Mockito.verify(users, org.mockito.Mockito.never()).delete(any());
+		org.mockito.Mockito.verifyNoInteractions(events);
+
+		service.delete(id, "Passw0rd!");
+		org.mockito.Mockito.verify(users).delete(user);
+		var event = org.mockito.ArgumentCaptor.forClass(AccountDeleted.class);
+		org.mockito.Mockito.verify(events).publishEvent(event.capture());
+		assertEquals(id, event.getValue().userId());
+	}
+
+	@Test
+	void unknownUserIsNotFound() {
+		when(users.findById(id)).thenReturn(Optional.empty());
+		assertThrows(java.util.NoSuchElementException.class, () -> service.get(id));
 	}
 }

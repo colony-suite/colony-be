@@ -14,6 +14,9 @@ public final class AccountConstants {
 
 	public static final int NAME_MAX_LENGTH = 100;
 	public static final int EMAIL_MAX_LENGTH = 254;
+	public static final int AVATAR_URL_MAX_LENGTH = 2048;
 
 	public static final String ERROR_EMAIL_TAKEN = "email_taken";
+	public static final String ERROR_INVALID_PASSWORD = "invalid_password";
+	public static final String ERROR_NOT_FOUND = "not_found";
 }
