@@ -11,7 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
-class HealthTests {
+class HealthIT {
 
 	@Autowired
 	MockMvc mvc;
