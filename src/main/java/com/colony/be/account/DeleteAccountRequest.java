@@ -1,6 +1,8 @@
 package com.colony.be.account;
 
-import jakarta.validation.constraints.NotBlank;
-
-public record DeleteAccountRequest(@NotBlank String password) {
+/**
+ * @param password required when the account has a password
+ * @param email    the account's email, as confirmation, when it has no password (Google/GitHub only)
+ */
+public record DeleteAccountRequest(String password, String email) {
 }

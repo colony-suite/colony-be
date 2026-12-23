@@ -12,6 +12,7 @@ import com.colony.be.account.internal.LinkedIdentity;
 import com.colony.be.account.internal.LinkedIdentityRepository;
 import com.colony.be.account.internal.User;
 import com.colony.be.account.internal.UserRepository;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -98,21 +99,40 @@ class AccountServiceTest {
 	}
 
 	@Test
-	void socialOnlyUserCantChangePasswordOrDeleteWithOne() {
-		stored(null);
-		assertThrows(AccountService.InvalidPasswordException.class, () -> service.changePassword(id, "Passw0rd!", "N3w-passw0rd"));
-		assertThrows(AccountService.InvalidPasswordException.class, () -> service.delete(id, "Passw0rd!"));
+	void socialOnlyUserSetsAFirstPasswordWithoutACurrentOne() {
+		var user = stored(null);
+		assertEquals(false, service.get(id).hasPassword());
+		service.changePassword(id, null, "N3w-passw0rd");
+		assertTrue(encoder.matches("N3w-passw0rd", user.getPasswordHash()));
+		assertEquals(true, service.get(id).hasPassword());
+	}
+
+	@Test
+	void userWithPasswordMustGiveTheCurrentOne() {
+		stored(encoder.encode("Passw0rd!"));
+		assertThrows(AccountService.InvalidPasswordException.class, () -> service.changePassword(id, null, "N3w-passw0rd"));
+		assertThrows(AccountService.InvalidPasswordException.class, () -> service.delete(id, null, "ada@example.com"));
 		org.mockito.Mockito.verify(users, org.mockito.Mockito.never()).delete(any());
+	}
+
+	@Test
+	void socialOnlyUserDeletesByConfirmingTheirEmail() {
+		var user = stored(null);
+		assertThrows(AccountService.InvalidPasswordException.class, () -> service.delete(id, "Passw0rd!", null));
+		assertThrows(AccountService.InvalidPasswordException.class, () -> service.delete(id, null, "other@example.com"));
+		org.mockito.Mockito.verify(users, org.mockito.Mockito.never()).delete(any());
+		service.delete(id, null, " ADA@example.com ");
+		org.mockito.Mockito.verify(users).delete(user);
 	}
 
 	@Test
 	void deleteChecksPasswordThenRemovesUserAndPublishesEvent() {
 		var user = stored(encoder.encode("Passw0rd!"));
-		assertThrows(AccountService.InvalidPasswordException.class, () -> service.delete(id, "wrong"));
+		assertThrows(AccountService.InvalidPasswordException.class, () -> service.delete(id, "wrong", null));
 		org.mockito.Mockito.verify(users, org.mockito.Mockito.never()).delete(any());
 		org.mockito.Mockito.verifyNoInteractions(events);
 
-		service.delete(id, "Passw0rd!");
+		service.delete(id, "Passw0rd!", null);
 		org.mockito.Mockito.verify(users).delete(user);
 		var event = org.mockito.ArgumentCaptor.forClass(AccountDeleted.class);
 		org.mockito.Mockito.verify(events).publishEvent(event.capture());
@@ -143,10 +163,14 @@ class AccountServiceTest {
 	// --- Google/GitHub sign-in
 
 	@Test
-	void knownIdentitySignsInItsUserWithoutChanges() {
+	void knownIdentitySignsInItsUserAndRefreshesOnlyTheIdentityDetails() {
 		var user = stored(encoder.encode("Passw0rd!"));
-		when(identities.findByProviderAndProviderUserId("github", "42")).thenReturn(Optional.of(new LinkedIdentity(id, "github", "42")));
-		var r = service.signInWithProvider("github", "42", null, "Other", null);
+		var identity = new LinkedIdentity(id, "github", "42", "old@example.com", "octo");
+		when(identities.findByProviderAndProviderUserId("github", "42")).thenReturn(Optional.of(identity));
+		var r = service.signInWithProvider("github", "42", null, "octocat", "Other", null);
+		assertEquals("old@example.com", identity.getEmail()); // null keeps it
+		assertEquals("octocat", identity.getUsername());
+		assertEquals("Ada", r.user().name());
 		assertEquals(id, r.user().id());
 		assertEquals(false, r.revokeSessions());
 		assertTrue(user.getPasswordHash() != null);
@@ -156,8 +180,8 @@ class AccountServiceTest {
 	@Test
 	void newIdentityWithoutVerifiedEmailIsRefused() {
 		when(identities.findByProviderAndProviderUserId(any(), any())).thenReturn(Optional.empty());
-		assertThrows(AccountService.NoVerifiedEmailException.class, () -> service.signInWithProvider("github", "42", null, "Ada", null));
-		assertThrows(AccountService.NoVerifiedEmailException.class, () -> service.signInWithProvider("github", "42", " ", "Ada", null));
+		assertThrows(AccountService.NoVerifiedEmailException.class, () -> service.signInWithProvider("github", "42", null, null, "Ada", null));
+		assertThrows(AccountService.NoVerifiedEmailException.class, () -> service.signInWithProvider("github", "42", " ", null, "Ada", null));
 		org.mockito.Mockito.verify(users, org.mockito.Mockito.never()).save(any());
 	}
 
@@ -170,7 +194,7 @@ class AccountServiceTest {
 			org.springframework.test.util.ReflectionTestUtils.setField(u, "id", id);
 			return u;
 		});
-		var r = service.signInWithProvider("google", "sub-1", "Ada@Example.com", " Ada L ", "https://img/a.png");
+		var r = service.signInWithProvider("google", "sub-1", "Ada@Example.com", null, " Ada L ", "https://img/a.png");
 		assertEquals("ada@example.com", r.user().email());
 		assertEquals("Ada L", r.user().name());
 		assertEquals("https://img/a.png", r.user().avatarUrl());
@@ -184,6 +208,8 @@ class AccountServiceTest {
 		assertEquals(id, link.getValue().getUserId());
 		assertEquals("google", link.getValue().getProvider());
 		assertEquals("sub-1", link.getValue().getProviderUserId());
+		assertEquals("Ada@Example.com", link.getValue().getEmail());
+		assertTrue(link.getValue().getLinkedAt() != null);
 	}
 
 	@Test
@@ -191,8 +217,8 @@ class AccountServiceTest {
 		when(identities.findByProviderAndProviderUserId(any(), any())).thenReturn(Optional.empty());
 		when(users.findByEmail(any())).thenReturn(Optional.empty());
 		when(users.save(any(User.class))).thenAnswer(i -> i.getArgument(0));
-		assertEquals("ada", service.signInWithProvider("github", "1", "ada@example.com", null, null).user().name());
-		var r = service.signInWithProvider("github", "2", "ada@example.com", "x".repeat(150), "https://" + "a".repeat(2050));
+		assertEquals("ada", service.signInWithProvider("github", "1", "ada@example.com", null, null, null).user().name());
+		var r = service.signInWithProvider("github", "2", "ada@example.com", null, "x".repeat(150), "https://" + "a".repeat(2050));
 		assertEquals(100, r.user().name().length());
 		assertEquals(null, r.user().avatarUrl());
 	}
@@ -203,7 +229,7 @@ class AccountServiceTest {
 		user.verifyEmail();
 		when(identities.findByProviderAndProviderUserId(any(), any())).thenReturn(Optional.empty());
 		when(users.findByEmail("ada@example.com")).thenReturn(Optional.of(user));
-		var r = service.signInWithProvider("google", "sub-1", "ada@example.com", "Someone", "https://img/x.png");
+		var r = service.signInWithProvider("google", "sub-1", "ada@example.com", null, "Someone", "https://img/x.png");
 		assertEquals(id, r.user().id());
 		assertEquals("Ada", r.user().name()); // the profile is left alone
 		assertEquals(false, r.revokeSessions());
@@ -217,10 +243,55 @@ class AccountServiceTest {
 		var user = stored(encoder.encode("Passw0rd!"));
 		when(identities.findByProviderAndProviderUserId(any(), any())).thenReturn(Optional.empty());
 		when(users.findByEmail("ada@example.com")).thenReturn(Optional.of(user));
-		var r = service.signInWithProvider("github", "42", "ada@example.com", "Ada", null);
+		var r = service.signInWithProvider("github", "42", "ada@example.com", null, "Ada", null);
 		assertEquals(id, r.user().id());
 		assertTrue(r.revokeSessions());
 		assertTrue(r.user().emailVerified());
 		assertEquals(null, user.getPasswordHash());
+	}
+
+	// --- linked accounts
+
+	@Test
+	void identitiesAreListedWithTheirDetails() {
+		when(identities.findByUserIdOrderByLinkedAt(id)).thenReturn(List.of(new LinkedIdentity(id, "github", "42", "a@x.com", "octo")));
+		var list = service.identities(id);
+		assertEquals(1, list.size());
+		assertEquals("github", list.get(0).provider());
+		assertEquals("a@x.com", list.get(0).email());
+		assertEquals("octo", list.get(0).username());
+		assertTrue(list.get(0).linkedAt() != null);
+	}
+
+	@Test
+	void unlinkDeletesWhenAnotherWayToSignInIsLeft() {
+		stored(null);
+		when(identities.existsByUserIdAndProvider(id, "github")).thenReturn(true);
+		when(identities.existsByUserIdAndProviderNot(id, "github")).thenReturn(true);
+		service.unlink(id, "github");
+		org.mockito.Mockito.verify(identities).deleteByUserIdAndProvider(id, "github");
+	}
+
+	@Test
+	void userWithPasswordCanUnlinkTheirOnlyProvider() {
+		stored(encoder.encode("Passw0rd!"));
+		when(identities.existsByUserIdAndProvider(id, "google")).thenReturn(true);
+		service.unlink(id, "google");
+		org.mockito.Mockito.verify(identities).deleteByUserIdAndProvider(id, "google");
+	}
+
+	@Test
+	void unlinkingTheLastWayToSignInIsRefused() {
+		stored(null);
+		when(identities.existsByUserIdAndProvider(id, "github")).thenReturn(true);
+		assertThrows(AccountService.LastSignInMethodException.class, () -> service.unlink(id, "github"));
+		org.mockito.Mockito.verify(identities, org.mockito.Mockito.never()).deleteByUserIdAndProvider(any(), any());
+	}
+
+	@Test
+	void unlinkingAProviderThatIsNotLinkedIsNotFound() {
+		stored(null);
+		assertThrows(java.util.NoSuchElementException.class, () -> service.unlink(id, "gitlab"));
+		org.mockito.Mockito.verify(identities, org.mockito.Mockito.never()).deleteByUserIdAndProvider(any(), any());
 	}
 }

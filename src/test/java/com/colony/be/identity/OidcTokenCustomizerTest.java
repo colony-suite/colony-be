@@ -36,7 +36,7 @@ class OidcTokenCustomizerTest {
 			.authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE).redirectUri("http://localhost/cb").build();
 
 	JwtEncodingContext context(String tokenType, Set<String> scopes) {
-		when(accounts.get(userId)).thenReturn(new UserResponse(userId, "Ada", "ada@example.com", true, null, null));
+		when(accounts.get(userId)).thenReturn(new UserResponse(userId, "Ada", "ada@example.com", true, null, null, true));
 		return JwtEncodingContext.with(JwsHeader.with(SignatureAlgorithm.RS256), JwtClaimsSet.builder().subject(userId.toString()))
 				.registeredClient(client)
 				.principal(UsernamePasswordAuthenticationToken.authenticated(userId.toString(), null, List.of()))

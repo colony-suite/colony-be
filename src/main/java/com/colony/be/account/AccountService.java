@@ -6,6 +6,7 @@ import com.colony.be.account.internal.User;
 import com.colony.be.account.internal.UserRepository;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.List;
 import java.util.Locale;
 import java.util.NoSuchElementException;
 import java.util.Optional;
@@ -78,9 +79,11 @@ public class AccountService {
 	 */
 	// ponytail: two first sign-ins racing for one identity hit the unique constraint and the loser gets an error; retry if seen
 	@Transactional
-	public ProviderSignIn signInWithProvider(String provider, String providerUserId, String verifiedEmail, String name, String avatarUrl) {
+	public ProviderSignIn signInWithProvider(String provider, String providerUserId, String verifiedEmail, String username,
+			String name, String avatarUrl) {
 		var linked = identities.findByProviderAndProviderUserId(provider, providerUserId);
 		if (linked.isPresent()) {
+			linked.get().updateDetails(verifiedEmail, username);
 			return new ProviderSignIn(UserResponse.of(users.findById(linked.get().getUserId()).orElseThrow()), false);
 		}
 		if (verifiedEmail == null || verifiedEmail.isBlank()) {
@@ -100,7 +103,7 @@ public class AccountService {
 			user.changePassword(null);
 		}
 		user.verifyEmail();
-		identities.save(new LinkedIdentity(user.getId(), provider, providerUserId));
+		identities.save(new LinkedIdentity(user.getId(), provider, providerUserId, verifiedEmail, username));
 		return new ProviderSignIn(UserResponse.of(user), revoke);
 	}
 
@@ -145,28 +148,69 @@ public class AccountService {
 		users.findById(id).orElseThrow().changePassword(encoder.encode(newPassword));
 	}
 
-	/** Checks the current password, then stores the new one. Revoking other sessions is the caller's job ({@code identity}). */
+	/**
+	 * Checks the current password, then stores the new one; a Google/GitHub-only user sets a first one without it.
+	 * Revoking other sessions is the caller's job ({@code identity}).
+	 */
 	@Transactional
 	public void changePassword(UUID id, String currentPassword, String newPassword) {
-		var user = checkPassword(id, currentPassword);
+		var user = users.findById(id).orElseThrow();
+		if (user.getPasswordHash() != null) {
+			checkPassword(user, currentPassword);
+		}
 		user.changePassword(encoder.encode(newPassword));
 	}
 
-	/** Checks the password and deletes the user; tokens, linked identities and tool sign-ins go with it (ON DELETE CASCADE). */
+	/**
+	 * Deletes the user after checking the password, or for a Google/GitHub-only user the account email typed as
+	 * confirmation. Tokens, linked identities and tool sign-ins go with it (ON DELETE CASCADE).
+	 */
 	@Transactional
-	public void delete(UUID id, String password) {
-		users.delete(checkPassword(id, password));
+	public void delete(UUID id, String password, String email) {
+		var user = users.findById(id).orElseThrow();
+		if (user.getPasswordHash() != null) {
+			checkPassword(user, password);
+		} else if (email == null || !normalize(email).equals(user.getEmail())) {
+			throw new InvalidPasswordException();
+		}
+		users.delete(user);
 		events.publishEvent(new AccountDeleted(id, Instant.now()));
 	}
 
-	// ponytail: a social-only user (no password) can't pass this; they can set one via forgot password, or accept a fresh login here
-	private User checkPassword(UUID id, String password) {
-		var user = users.findById(id).orElseThrow();
-		if (user.getPasswordHash() == null || password.getBytes(StandardCharsets.UTF_8).length > BCRYPT_MAX_BYTES
+	private void checkPassword(User user, String password) {
+		if (password == null || password.getBytes(StandardCharsets.UTF_8).length > BCRYPT_MAX_BYTES
 				|| !encoder.matches(password, user.getPasswordHash())) {
 			throw new InvalidPasswordException();
 		}
-		return user;
+	}
+
+	/** The user's linked Google/GitHub accounts, oldest first. */
+	public List<IdentityResponse> identities(UUID userId) {
+		return identities.findByUserIdOrderByLinkedAt(userId).stream().map(IdentityResponse::of).toList();
+	}
+
+	/**
+	 * Unlinks the provider, unless it is the user's last way to sign in (no password, no other provider).
+	 *
+	 * @throws NoSuchElementException nothing linked for that provider (or it is unknown)
+	 * @throws LastSignInMethodException it is the last way to sign in
+	 */
+	// ponytail: two concurrent unlinks of a passwordless user's two providers can both pass the check; forgot password
+	// recovers the account. Lock the user row (PESSIMISTIC_WRITE) if that is ever seen
+	@Transactional
+	public void unlink(UUID userId, String provider) {
+		if (!identities.existsByUserIdAndProvider(userId, provider)) {
+			throw new NoSuchElementException();
+		}
+		var user = users.findById(userId).orElseThrow();
+		if (user.getPasswordHash() == null && !identities.existsByUserIdAndProviderNot(userId, provider)) {
+			throw new LastSignInMethodException();
+		}
+		identities.deleteByUserIdAndProvider(userId, provider);
+	}
+
+	/** Unlinking would leave the account with no way to sign in. */
+	static class LastSignInMethodException extends RuntimeException {
 	}
 
 	static class DuplicateEmailException extends RuntimeException {

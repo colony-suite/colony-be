@@ -37,7 +37,7 @@ class PasswordResetServiceTest {
 	PasswordResetService service = new PasswordResetService(resets, accounts, tokens, mail, props);
 
 	UUID userId = UUID.randomUUID();
-	UserResponse user = new UserResponse(userId, "Ada", "ada@example.com", false, null, Instant.now());
+	UserResponse user = new UserResponse(userId, "Ada", "ada@example.com", false, null, Instant.now(), true);
 
 	PasswordResetToken stored(String raw, Instant expiresAt, Instant usedAt) {
 		var t = new PasswordResetToken(userId, TokenService.hash(raw), expiresAt);

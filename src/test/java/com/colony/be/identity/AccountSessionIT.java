@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.colony.be.account.AccountService;
 import com.jayway.jsonpath.JsonPath;
 import jakarta.servlet.http.Cookie;
 import java.util.List;
@@ -33,6 +34,8 @@ class AccountSessionIT {
 
 	@Autowired
 	MockMvc mvc;
+	@Autowired
+	AccountService accounts;
 
 	/** One login: its access and refresh cookie values. */
 	record Session(Cookie access, String refresh) {
@@ -165,8 +168,10 @@ class AccountSessionIT {
 				{"currentPassword":"%s","newPassword":"weak"}""".formatted(PASSWORD)).cookie(me.access()))
 				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("validation_failed"))
 				.andExpect(jsonPath("$.fields.newPassword").exists());
+		mvc.perform(json(post("/api/account/password"), "{\"newPassword\":\"N3w-passw0rd\"}").cookie(me.access()))
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("invalid_password"));
 		mvc.perform(json(post("/api/account/password"), "{}").cookie(me.access()))
-				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.fields.currentPassword").exists());
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.fields.newPassword").exists());
 		mvc.perform(json(post("/api/account/password"), "{}")).andExpect(status().isUnauthorized());
 		mvc.perform(post("/api/account/password").cookie(me.access()).contentType(MediaType.APPLICATION_JSON).content("{}"))
 				.andExpect(status().isForbidden());
@@ -212,11 +217,49 @@ class AccountSessionIT {
 		var me = session(email, "Me");
 		mvc.perform(json(delete("/api/account"), "{\"password\":\"Wr0ng-pass!\"}").cookie(me.access()))
 				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("invalid_password"));
-		mvc.perform(json(delete("/api/account"), "{}").cookie(me.access()))
-				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.fields.password").exists());
+		mvc.perform(json(delete("/api/account"), "{\"email\":\"%s\"}".formatted(email)).cookie(me.access()))
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("invalid_password"));
+		mvc.perform(json(delete("/api/account"), "{not json").cookie(me.access()))
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("malformed_request"));
 		mvc.perform(json(delete("/api/account"), "{\"password\":\"x\"}")).andExpect(status().isUnauthorized());
 		mvc.perform(delete("/api/account").cookie(me.access()).contentType(MediaType.APPLICATION_JSON).content("{\"password\":\"x\"}"))
 				.andExpect(status().isForbidden());
 		login(email, PASSWORD, "x").andExpect(status().isOk());
+	}
+
+	/** A signed-in session whose account then lost its password by GitHub linking (the signup email was unverified). */
+	Session passwordless(String email) throws Exception {
+		var me = session(email, "Me");
+		accounts.signInWithProvider("github", UUID.randomUUID().toString(), email, "octo", "Ada", null);
+		mvc.perform(get("/api/account/me").cookie(me.access())).andExpect(jsonPath("$.hasPassword").value(false));
+		return me;
+	}
+
+	@Test
+	void passwordlessUserSetsAFirstPasswordWithoutTheCurrentOne() throws Exception {
+		var email = signup();
+		var other = session(email, "Other");
+		var me = passwordless(email);
+		mvc.perform(json(post("/api/account/password"), "{\"newPassword\":\"N3w-passw0rd\"}").cookie(me.access()))
+				.andExpect(status().isNoContent());
+
+		mvc.perform(get("/api/account/me").cookie(me.access())).andExpect(jsonPath("$.hasPassword").value(true));
+		refresh(other.refresh()).andExpect(status().isUnauthorized());
+		login(email, "N3w-passw0rd", "x").andExpect(status().isOk());
+	}
+
+	@Test
+	void passwordlessUserDeletesByConfirmingTheirEmail() throws Exception {
+		var email = signup();
+		var me = passwordless(email);
+		mvc.perform(json(delete("/api/account"), "{\"email\":\"other@example.com\"}").cookie(me.access()))
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("invalid_password"));
+		mvc.perform(json(delete("/api/account"), "{\"password\":\"%s\"}".formatted(PASSWORD)).cookie(me.access()))
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("invalid_password"));
+
+		var res = mvc.perform(json(delete("/api/account"), "{\"email\":\"%s\"}".formatted(email.toUpperCase())).cookie(me.access()))
+				.andExpect(status().isNoContent());
+		expectClearedCookies(res);
+		mvc.perform(get("/api/account/me").cookie(me.access())).andExpect(status().isNotFound());
 	}
 }

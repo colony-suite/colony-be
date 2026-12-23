@@ -65,14 +65,14 @@ class SocialLogin implements AuthenticationSuccessHandler, AuthenticationFailure
 	private final AuthProperties props;
 	private final OAuth2AuthorizationServerProperties oidc;
 
-	record Profile(String providerUserId, String verifiedEmail, String name, String avatarUrl) {
+	record Profile(String providerUserId, String verifiedEmail, String username, String name, String avatarUrl) {
 	}
 
 	static Profile profile(String provider, Map<String, Object> a) {
 		return switch (provider) {
 			case GOOGLE -> new Profile(str(a.get("sub")), Boolean.TRUE.equals(a.get("email_verified")) ? str(a.get("email")) : null,
-					str(a.get("name")), str(a.get("picture")));
-			case GITHUB -> new Profile(str(a.get("id")), str(a.get(GITHUB_VERIFIED_EMAIL)),
+					null, str(a.get("name")), str(a.get("picture")));
+			case GITHUB -> new Profile(str(a.get("id")), str(a.get(GITHUB_VERIFIED_EMAIL)), str(a.get("login")),
 					a.get("name") == null ? str(a.get("login")) : str(a.get("name")), str(a.get("avatar_url")));
 			default -> throw new IllegalArgumentException("unknown provider " + provider);
 		};
@@ -90,7 +90,7 @@ class SocialLogin implements AuthenticationSuccessHandler, AuthenticationFailure
 		var p = profile(provider, token.getPrincipal().getAttributes());
 		AccountService.ProviderSignIn signIn;
 		try {
-			signIn = accounts.signInWithProvider(provider, p.providerUserId(), p.verifiedEmail(), p.name(), p.avatarUrl());
+			signIn = accounts.signInWithProvider(provider, p.providerUserId(), p.verifiedEmail(), p.username(), p.name(), p.avatarUrl());
 		} catch (AccountService.NoVerifiedEmailException e) {
 			res.sendRedirect(failureUrl(ERROR_EMAIL_UNVERIFIED, target));
 			return;
