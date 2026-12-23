@@ -15,9 +15,14 @@ public final class AccountConstants {
 	public static final int NAME_MAX_LENGTH = 100;
 	public static final int EMAIL_MAX_LENGTH = 254;
 	public static final int AVATAR_URL_MAX_LENGTH = 2048;
+	/** Keep in step with {@code spring.servlet.multipart.max-file-size}. */
+	public static final int AVATAR_MAX_BYTES = 2 * 1024 * 1024;
 
 	public static final String ERROR_EMAIL_TAKEN = "email_taken";
 	public static final String ERROR_INVALID_PASSWORD = "invalid_password";
 	public static final String ERROR_NOT_FOUND = "not_found";
 	public static final String ERROR_LAST_SIGN_IN_METHOD = "last_sign_in_method";
+	public static final String ERROR_UNSUPPORTED_IMAGE_TYPE = "unsupported_image_type";
+	/** Same code the shared handler gives when the multipart limit trips first. */
+	public static final String ERROR_PAYLOAD_TOO_LARGE = "payload_too_large";
 }

@@ -7,6 +7,10 @@ spring:
         in-tests: false # tests use the Compose Postgres
   application:
     name: colony-be
+  servlet:
+    multipart: # profile photos; keep max-file-size in step with AccountConstants.AVATAR_MAX_BYTES
+      max-file-size: 2MB
+      max-request-size: 3MB
   mail: # dev: Mailpit from compose.yaml (UI http://localhost:8025); prod overrides in application-prod.yml
     host: localhost
     port: 1025
@@ -41,6 +45,7 @@ spring:
             require-proof-key: true
             require-authorization-consent: false # first-party tool
 colony:
+  public-url: ${spring.security.oauth2.authorizationserver.issuer} # this server's public URL; uploaded avatarUrls start with it
   auth:
     jwt-secret: ${COLONY_JWT_SECRET:} # >= 32 bytes; blank = random key per start (dev/tests only, prod requires it)
     access-ttl: 15m

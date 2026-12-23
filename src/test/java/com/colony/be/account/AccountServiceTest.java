@@ -26,7 +26,8 @@ class AccountServiceTest {
 	LinkedIdentityRepository identities = mock(LinkedIdentityRepository.class);
 	BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 	ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
-	AccountService service = new AccountService(users, identities, encoder, events);
+	com.colony.be.account.internal.AvatarRepository avatars = mock(com.colony.be.account.internal.AvatarRepository.class);
+	AccountService service = new AccountService(users, identities, encoder, events, avatars, "https://colony.test");
 	UUID id = UUID.randomUUID();
 
 	User stored(String passwordHash) {
@@ -293,5 +294,60 @@ class AccountServiceTest {
 		stored(null);
 		assertThrows(java.util.NoSuchElementException.class, () -> service.unlink(id, "gitlab"));
 		org.mockito.Mockito.verify(identities, org.mockito.Mockito.never()).deleteByUserIdAndProvider(any(), any());
+	}
+
+	static final byte[] PNG = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n', 0, 0};
+
+	@Test
+	void imageTypeComesFromTheBytes() {
+		assertEquals("image/jpeg", AccountService.imageType(new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0}));
+		assertEquals("image/png", AccountService.imageType(PNG));
+		assertEquals("image/webp", AccountService.imageType("RIFF\0\0\0\0WEBPVP8 ".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1)));
+		for (var bad : List.of("GIF89a", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>", "RIFF\0\0\0\0WAVE", "", "\u00ff\u00d8")) {
+			assertThrows(AccountService.UnsupportedImageException.class,
+					() -> AccountService.imageType(bad.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1)), bad);
+		}
+	}
+
+	@Test
+	void uploadStoresThePhotoAndPointsAvatarUrlAtIt() {
+		var user = stored(null);
+		when(avatars.save(any())).thenAnswer(i -> i.getArgument(0));
+		var res = service.uploadAvatar(id, PNG);
+		assertTrue(res.avatarUrl().startsWith("https://colony.test/api/account/avatar/" + id + "?v="), res.avatarUrl());
+		assertEquals(res.avatarUrl(), user.getAvatarUrl());
+		var captor = org.mockito.ArgumentCaptor.forClass(com.colony.be.account.internal.Avatar.class);
+		org.mockito.Mockito.verify(avatars).save(captor.capture());
+		assertEquals("image/png", captor.getValue().getContentType());
+		assertEquals(id, captor.getValue().getUserId());
+	}
+
+	@Test
+	void uploadRejectsTooLargeAndNonImages() {
+		stored(null);
+		assertThrows(AccountService.AvatarTooLargeException.class,
+				() -> service.uploadAvatar(id, new byte[AccountConstants.AVATAR_MAX_BYTES + 1]));
+		assertThrows(AccountService.UnsupportedImageException.class, () -> service.uploadAvatar(id, "hello".getBytes()));
+		org.mockito.Mockito.verify(avatars, org.mockito.Mockito.never()).save(any());
+	}
+
+	@Test
+	void deleteAvatarRemovesThePhotoAndClearsTheUrl() {
+		var user = stored(null);
+		user.updateProfile("Ada", "https://example.com/a.png");
+		service.deleteAvatar(id);
+		org.mockito.Mockito.verify(avatars).deleteById(id);
+		assertEquals(null, user.getAvatarUrl());
+	}
+
+	@Test
+	void patchingAnotherAvatarUrlDeletesTheUploadedPhotoButTheSameOneKeepsIt() {
+		var user = stored(null);
+		user.updateProfile("Ada", "https://colony.test/api/account/avatar/" + id + "?v=1");
+		service.updateProfile(id, new UpdateProfileRequest(null, user.getAvatarUrl()));
+		service.updateProfile(id, new UpdateProfileRequest("Grace", null));
+		org.mockito.Mockito.verify(avatars, org.mockito.Mockito.never()).deleteById(any());
+		service.updateProfile(id, new UpdateProfileRequest(null, ""));
+		org.mockito.Mockito.verify(avatars).deleteById(id);
 	}
 }
