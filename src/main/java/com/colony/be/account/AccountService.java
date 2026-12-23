@@ -131,6 +131,37 @@ public class AccountService {
 	public static class NoVerifiedEmailException extends RuntimeException {
 	}
 
+	/**
+	 * Links a Google/GitHub identity to a signed-in user, whatever its email. The user itself is not touched.
+	 *
+	 * @throws NoSuchElementException no such user (deleted while its access token was still valid)
+	 * @throws IdentityInUseException the identity belongs to another user
+	 * @throws ProviderAlreadyLinkedException the user already has an identity of that provider (this one or another)
+	 */
+	// ponytail: (user_id, provider) is checked here, not by a constraint; two concurrent links could both land. Add a unique index if seen
+	@Transactional
+	public void linkProvider(UUID userId, String provider, String providerUserId, String email, String username) {
+		if (!users.existsById(userId)) {
+			throw new NoSuchElementException();
+		}
+		var linked = identities.findByProviderAndProviderUserId(provider, providerUserId);
+		if (linked.isPresent()) {
+			throw linked.get().getUserId().equals(userId) ? new ProviderAlreadyLinkedException() : new IdentityInUseException();
+		}
+		if (identities.existsByUserIdAndProvider(userId, provider)) {
+			throw new ProviderAlreadyLinkedException();
+		}
+		identities.save(new LinkedIdentity(userId, provider, providerUserId, email, username));
+	}
+
+	/** The provider identity is already linked to another Colony user. */
+	public static class IdentityInUseException extends RuntimeException {
+	}
+
+	/** The user already has an identity of that provider linked. */
+	public static class ProviderAlreadyLinkedException extends RuntimeException {
+	}
+
 	/** The user by id; throws {@link NoSuchElementException} if there is none (e.g. deleted, access token not yet expired). */
 	public UserResponse get(UUID id) {
 		return users.findById(id).map(UserResponse::of).orElseThrow();

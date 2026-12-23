@@ -26,6 +26,7 @@ import org.springframework.security.oauth2.client.registration.ClientRegistratio
 import org.springframework.security.oauth2.client.userinfo.OAuth2UserRequest;
 import org.springframework.security.oauth2.client.userinfo.OAuth2UserService;
 import org.springframework.security.oauth2.client.web.HttpSessionOAuth2AuthorizedClientRepository;
+import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestRedirectFilter;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
@@ -76,6 +77,7 @@ class SecurityConfig {
 						.sessionAuthenticationStrategy(new NullAuthenticatedSessionStrategy()))
 				.addFilterAfter(new CsrfCookieFilter(), CsrfFilter.class)
 				.addFilterBefore(new AccessTokenFilter(tokens), AnonymousAuthenticationFilter.class)
+				.addFilterBefore(social.linkGuard(), OAuth2AuthorizationRequestRedirectFilter.class)
 				.sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 				.authorizeHttpRequests(a -> a
 						.requestMatchers(SecurityConstants.PUBLIC_PATHS).permitAll()

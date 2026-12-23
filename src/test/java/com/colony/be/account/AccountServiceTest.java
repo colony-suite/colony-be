@@ -251,6 +251,51 @@ class AccountServiceTest {
 		assertEquals(null, user.getPasswordHash());
 	}
 
+	// --- link while signed in
+
+	@Test
+	void linkAttachesIdentityWhateverItsEmailAndLeavesUserAlone() {
+		when(users.existsById(id)).thenReturn(true);
+		when(identities.findByProviderAndProviderUserId("github", "42")).thenReturn(Optional.empty());
+		service.linkProvider(id, "github", "42", "other@example.com", "octo");
+		service.linkProvider(id, "google", "sub-1", null, null);
+		var link = org.mockito.ArgumentCaptor.forClass(LinkedIdentity.class);
+		org.mockito.Mockito.verify(identities, org.mockito.Mockito.times(2)).save(link.capture());
+		assertEquals(id, link.getAllValues().get(0).getUserId());
+		assertEquals("42", link.getAllValues().get(0).getProviderUserId());
+		assertEquals("other@example.com", link.getAllValues().get(0).getEmail());
+		assertEquals("octo", link.getAllValues().get(0).getUsername());
+		assertEquals(null, link.getAllValues().get(1).getEmail());
+		org.mockito.Mockito.verify(users, org.mockito.Mockito.never()).save(any());
+	}
+
+	@Test
+	void linkRefusesIdentityOfAnotherUser() {
+		when(users.existsById(id)).thenReturn(true);
+		when(identities.findByProviderAndProviderUserId("github", "42"))
+				.thenReturn(Optional.of(new LinkedIdentity(UUID.randomUUID(), "github", "42", null, null)));
+		assertThrows(AccountService.IdentityInUseException.class, () -> service.linkProvider(id, "github", "42", null, null));
+		org.mockito.Mockito.verify(identities, org.mockito.Mockito.never()).save(any());
+	}
+
+	@Test
+	void linkRefusesSecondIdentityOfAProvider() {
+		when(users.existsById(id)).thenReturn(true);
+		when(identities.findByProviderAndProviderUserId("github", "42"))
+				.thenReturn(Optional.of(new LinkedIdentity(id, "github", "42", null, null)));
+		assertThrows(AccountService.ProviderAlreadyLinkedException.class, () -> service.linkProvider(id, "github", "42", null, null));
+		when(identities.findByProviderAndProviderUserId("github", "43")).thenReturn(Optional.empty());
+		when(identities.existsByUserIdAndProvider(id, "github")).thenReturn(true);
+		assertThrows(AccountService.ProviderAlreadyLinkedException.class, () -> service.linkProvider(id, "github", "43", null, null));
+		org.mockito.Mockito.verify(identities, org.mockito.Mockito.never()).save(any());
+	}
+
+	@Test
+	void linkForUnknownUserIsNotFound() {
+		assertThrows(java.util.NoSuchElementException.class, () -> service.linkProvider(id, "github", "42", null, null));
+		org.mockito.Mockito.verify(identities, org.mockito.Mockito.never()).save(any());
+	}
+
 	// --- linked accounts
 
 	@Test
