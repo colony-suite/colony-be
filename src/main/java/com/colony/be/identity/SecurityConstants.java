@@ -12,6 +12,7 @@ public final class SecurityConstants {
 			"/api/auth/signup", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout",
 			"/api/auth/forgot-password", "/api/auth/reset-password",
 			"/api/tools",
+			"/api/account/avatar/*", // profile photos, shown by tools with a plain <img>; GET is the only method there
 			// Google/GitHub client login only; the provider endpoints under /oauth2/ have their own chain (OidcConfig)
 			"/oauth2/authorization/**", "/login/oauth2/**",
 			"/actuator/health", "/actuator/health/**",
@@ -21,7 +22,7 @@ public final class SecurityConstants {
 	};
 
 	public static final String CORS_PATH_PATTERN = "/api/**";
-	public static final List<String> CORS_ALLOWED_METHODS = List.of("GET", "POST", "PATCH", "DELETE", "OPTIONS");
+	public static final List<String> CORS_ALLOWED_METHODS = List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS");
 	/** Called by tools (browser or server); bearer or client credentials, never cookies. */
 	public static final String[] OIDC_CORS_PATHS = {"/oauth2/token", "/oauth2/jwks", "/userinfo"};
 	public static final List<String> OIDC_CORS_ALLOWED_HEADERS = List.of("Authorization", "Content-Type");

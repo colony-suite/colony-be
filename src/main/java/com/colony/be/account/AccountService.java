@@ -1,16 +1,21 @@
 package com.colony.be.account;
 
+import com.colony.be.account.internal.Avatar;
+import com.colony.be.account.internal.AvatarRepository;
 import com.colony.be.account.internal.LinkedIdentity;
 import com.colony.be.account.internal.LinkedIdentityRepository;
 import com.colony.be.account.internal.User;
 import com.colony.be.account.internal.UserRepository;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.NoSuchElementException;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -30,14 +35,20 @@ public class AccountService {
 	private final LinkedIdentityRepository identities;
 	private final PasswordEncoder encoder;
 	private final ApplicationEventPublisher events;
+	private final AvatarRepository avatars;
+	/** Where {@code GET /api/account/avatar/{id}} is reachable from browsers and tools. */
+	private final String publicUrl;
 	/** Checked when the email is unknown so both failure paths cost one BCrypt round (no timing oracle). */
 	private final String dummyHash;
 
-	AccountService(UserRepository users, LinkedIdentityRepository identities, PasswordEncoder encoder, ApplicationEventPublisher events) {
+	AccountService(UserRepository users, LinkedIdentityRepository identities, PasswordEncoder encoder, ApplicationEventPublisher events,
+			AvatarRepository avatars, @Value("${colony.public-url}") String publicUrl) {
 		this.users = users;
 		this.identities = identities;
 		this.encoder = encoder;
 		this.events = events;
+		this.avatars = avatars;
+		this.publicUrl = publicUrl;
 		this.dummyHash = encoder.encode(UUID.randomUUID().toString());
 	}
 
@@ -130,8 +141,71 @@ public class AccountService {
 		var user = users.findById(id).orElseThrow();
 		var name = r.name() == null ? user.getName() : r.name().trim();
 		var avatar = r.avatarUrl() == null ? user.getAvatarUrl() : r.avatarUrl().isEmpty() ? null : r.avatarUrl();
+		if (!Objects.equals(avatar, user.getAvatarUrl())) {
+			avatars.deleteById(id); // replaced or removed: the uploaded photo, if any, goes too
+		}
 		user.updateProfile(name, avatar);
 		return UserResponse.of(user);
+	}
+
+	/**
+	 * Stores the photo, replacing any earlier one, and points {@code avatarUrl} at it. The type comes from the bytes,
+	 * never the client's Content-Type.
+	 *
+	 * @throws AvatarTooLargeException over {@link AccountConstants#AVATAR_MAX_BYTES}
+	 * @throws UnsupportedImageException not JPEG, PNG or WebP
+	 */
+	@Transactional
+	UserResponse uploadAvatar(UUID id, byte[] data) {
+		if (data.length > AccountConstants.AVATAR_MAX_BYTES) {
+			throw new AvatarTooLargeException();
+		}
+		var type = imageType(data);
+		var user = users.findById(id).orElseThrow();
+		var avatar = avatars.save(new Avatar(id, type, data));
+		user.updateProfile(user.getName(), publicUrl + "/api/account/avatar/" + id + "?v=" + avatar.getUpdatedAt().toEpochMilli());
+		return UserResponse.of(user);
+	}
+
+	/** The uploaded photo; throws {@link NoSuchElementException} if there is none. */
+	Avatar avatar(UUID id) {
+		return avatars.findById(id).orElseThrow();
+	}
+
+	/** Deletes the uploaded photo and clears {@code avatarUrl}, whatever it pointed at. */
+	@Transactional
+	void deleteAvatar(UUID id) {
+		var user = users.findById(id).orElseThrow();
+		avatars.deleteById(id);
+		user.updateProfile(user.getName(), null);
+	}
+
+	private static final byte[] JPEG = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF};
+	private static final byte[] PNG = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
+	private static final byte[] RIFF = {'R', 'I', 'F', 'F'};
+	private static final byte[] WEBP = {'W', 'E', 'B', 'P'};
+
+	static String imageType(byte[] d) {
+		if (startsWith(d, 0, JPEG)) {
+			return "image/jpeg";
+		}
+		if (startsWith(d, 0, PNG)) {
+			return "image/png";
+		}
+		if (startsWith(d, 0, RIFF) && startsWith(d, 8, WEBP)) {
+			return "image/webp";
+		}
+		throw new UnsupportedImageException();
+	}
+
+	private static boolean startsWith(byte[] d, int at, byte[] magic) {
+		return d.length >= at + magic.length && Arrays.equals(d, at, at + magic.length, magic, 0, magic.length);
+	}
+
+	static class AvatarTooLargeException extends RuntimeException {
+	}
+
+	static class UnsupportedImageException extends RuntimeException {
 	}
 
 	/** The user with this email (any case), or empty. */
