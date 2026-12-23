@@ -81,7 +81,7 @@ class AccountSessionController {
 	}
 
 	// ponytail: no rate limit on the password check; the caller already holds a session. Reuse LoginRateLimiter if needed
-	@Operation(summary = "Change the password; signs out every other session")
+	@Operation(summary = "Change the password, or set a first one (no currentPassword) when hasPassword is false; signs out every other session")
 	@ApiResponse(responseCode = "204", description = "Password changed")
 	@ApiResponse(responseCode = "400", description = "Validation errors per field, or invalid_password if the current one is wrong")
 	@ApiResponse(responseCode = "401", description = "Not signed in")
@@ -105,16 +105,16 @@ class AccountSessionController {
 				.body(body);
 	}
 
-	@Operation(summary = "Delete the account: removes the user and every session and tool authorization, clears the cookies")
+	@Operation(summary = "Delete the account, confirmed by the password or, when hasPassword is false, the account email: removes the user and every session and tool authorization, clears the cookies")
 	@ApiResponse(responseCode = "204", description = "Deleted; cookies cleared")
-	@ApiResponse(responseCode = "400", description = "Validation errors per field, or invalid_password if the password is wrong")
+	@ApiResponse(responseCode = "400", description = "Validation errors per field, or invalid_password if the password (or, with no password, the email) is wrong")
 	@ApiResponse(responseCode = "401", description = "Not signed in")
 	@ApiResponse(responseCode = "403", description = "Missing CSRF token")
 	@DeleteMapping
 	@Transactional
-	ResponseEntity<Void> delete(@Valid @RequestBody DeleteAccountRequest r, Authentication auth) {
+	ResponseEntity<Void> delete(@RequestBody DeleteAccountRequest r, Authentication auth) {
 		var user = userId(auth);
-		accounts.delete(user, r.password()); // refresh tokens go with the user row (ON DELETE CASCADE)
+		accounts.delete(user, r.password(), r.email()); // refresh tokens go with the user row (ON DELETE CASCADE)
 		// the authorization server's tables key on principal_name with no FK, so nothing cascades there
 		jdbc.update("DELETE FROM oauth2_authorization WHERE principal_name = ?", user.toString());
 		jdbc.update("DELETE FROM oauth2_authorization_consent WHERE principal_name = ?", user.toString());

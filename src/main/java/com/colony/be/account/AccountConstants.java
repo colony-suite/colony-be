@@ -19,4 +19,5 @@ public final class AccountConstants {
 	public static final String ERROR_EMAIL_TAKEN = "email_taken";
 	public static final String ERROR_INVALID_PASSWORD = "invalid_password";
 	public static final String ERROR_NOT_FOUND = "not_found";
+	public static final String ERROR_LAST_SIGN_IN_METHOD = "last_sign_in_method";
 }

@@ -17,7 +17,7 @@ class SocialLoginTest {
 	@Test
 	void googleProfileUsesSubAndOnlyAVerifiedEmail() {
 		var verified = SocialLogin.profile("google", Map.of("sub", "123", "email", "a@x.com", "email_verified", true, "name", "Ada", "picture", "https://p"));
-		assertEquals(new SocialLogin.Profile("123", "a@x.com", "Ada", "https://p"), verified);
+		assertEquals(new SocialLogin.Profile("123", "a@x.com", null, "Ada", "https://p"), verified);
 		var unverified = SocialLogin.profile("google", Map.of("sub", "123", "email", "a@x.com", "email_verified", false));
 		assertEquals(null, unverified.verifiedEmail());
 	}
@@ -26,7 +26,7 @@ class SocialLoginTest {
 	void githubProfileUsesNumericIdLookedUpEmailAndLoginAsFallbackName() {
 		var p = SocialLogin.profile("github", Map.of("id", 42, "login", "ada", "email", "public@x.com",
 				SocialLogin.GITHUB_VERIFIED_EMAIL, "primary@x.com", "avatar_url", "https://a"));
-		assertEquals(new SocialLogin.Profile("42", "primary@x.com", "ada", "https://a"), p);
+		assertEquals(new SocialLogin.Profile("42", "primary@x.com", "ada", "ada", "https://a"), p);
 		assertEquals(null, SocialLogin.profile("github", Map.of("id", 42, "email", "public@x.com")).verifiedEmail());
 		assertEquals("Ada L", SocialLogin.profile("github", Map.of("id", 1, "login", "ada", "name", "Ada L")).name());
 	}
