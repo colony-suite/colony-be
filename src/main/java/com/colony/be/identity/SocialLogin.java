@@ -1,6 +1,8 @@
 package com.colony.be.identity;
 
 import com.colony.be.account.AccountService;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -10,7 +12,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.Optional;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.security.oauth2.server.authorization.autoconfigure.servlet.OAuth2AuthorizationServerProperties;
 import org.springframework.core.ParameterizedTypeReference;
@@ -36,6 +40,8 @@ import org.springframework.security.web.authentication.AuthenticationSuccessHand
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.WebUtils;
 
 /**
  * Google and GitHub sign-in. Spring's {@code oauth2Login} does the provider round trip (state, code exchange, ID token);
@@ -58,6 +64,15 @@ class SocialLogin implements AuthenticationSuccessHandler, AuthenticationFailure
 	static final String ERROR_FAILED = "oauth_failed";
 	static final String OIDC_AUTHORIZE_PATH = "/oauth2/authorize";
 	private static final String CONTINUE_ATTRIBUTE = SocialLogin.class.getName() + ".continue";
+	/** {@code /oauth2/authorization/{id}?link=1}: link the provider to the signed-in user instead of signing in. */
+	static final String LINK_PARAM = "link";
+	static final String LINK_PATH = "/dashboard/security";
+	static final String LINKED_PARAM = "linked";
+	static final String LINK_ERROR_PARAM = "link_error";
+	static final String ERROR_NOT_SIGNED_IN = "not_signed_in";
+	static final String ERROR_IDENTITY_IN_USE = "identity_in_use";
+	static final String ERROR_ALREADY_LINKED = "already_linked";
+	private static final String LINK_USER_ATTRIBUTE = SocialLogin.class.getName() + ".linkUser";
 
 	private final AccountService accounts;
 	private final TokenService tokens;
@@ -84,10 +99,15 @@ class SocialLogin implements AuthenticationSuccessHandler, AuthenticationFailure
 
 	@Override
 	public void onAuthenticationSuccess(HttpServletRequest req, HttpServletResponse res, Authentication auth) throws IOException {
-		var target = popContinue(req);
+		var trip = popRoundTrip(req);
+		var target = trip.continueTo();
 		var token = (OAuth2AuthenticationToken) auth;
 		var provider = token.getAuthorizedClientRegistrationId();
 		var p = profile(provider, token.getPrincipal().getAttributes());
+		if (trip.linkUser() != null) {
+			res.sendRedirect(link(trip.linkUser(), provider, p));
+			return;
+		}
 		AccountService.ProviderSignIn signIn;
 		try {
 			signIn = accounts.signInWithProvider(provider, p.providerUserId(), p.verifiedEmail(), p.username(), p.name(), p.avatarUrl());
@@ -110,7 +130,27 @@ class SocialLogin implements AuthenticationSuccessHandler, AuthenticationFailure
 	@Override
 	public void onAuthenticationFailure(HttpServletRequest req, HttpServletResponse res, AuthenticationException ex) throws IOException {
 		var denied = ex instanceof OAuth2AuthenticationException o && ERROR_ACCESS_DENIED.equals(o.getError().getErrorCode());
-		res.sendRedirect(failureUrl(denied ? ERROR_ACCESS_DENIED : ERROR_FAILED, popContinue(req)));
+		var code = denied ? ERROR_ACCESS_DENIED : ERROR_FAILED;
+		var trip = popRoundTrip(req);
+		res.sendRedirect(trip.linkUser() != null ? linkUrl(LINK_ERROR_PARAM, code) : failureUrl(code, trip.continueTo()));
+	}
+
+	/** Link mode: attach the identity to the signed-in user and keep their session (no cookies are issued). */
+	private String link(UUID userId, String provider, Profile p) {
+		try {
+			accounts.linkProvider(userId, provider, p.providerUserId(), p.verifiedEmail(), p.username());
+			return linkUrl(LINKED_PARAM, provider);
+		} catch (AccountService.IdentityInUseException e) {
+			return linkUrl(LINK_ERROR_PARAM, ERROR_IDENTITY_IN_USE);
+		} catch (AccountService.ProviderAlreadyLinkedException e) {
+			return linkUrl(LINK_ERROR_PARAM, ERROR_ALREADY_LINKED);
+		} catch (NoSuchElementException e) {
+			return linkUrl(LINK_ERROR_PARAM, ERROR_NOT_SIGNED_IN);
+		}
+	}
+
+	private String linkUrl(String param, String value) {
+		return props.frontendUrl() + LINK_PATH + "?" + param + "=" + value;
 	}
 
 	private String failureUrl(String code, String target) {
@@ -118,15 +158,46 @@ class SocialLogin implements AuthenticationSuccessHandler, AuthenticationFailure
 		return target == null ? url : url + "&" + OidcConfig.CONTINUE_PARAM + "=" + URLEncoder.encode(target, StandardCharsets.UTF_8);
 	}
 
-	/** The saved {@code continue} target, if any; ends the round-trip session either way. */
-	private static String popContinue(HttpServletRequest req) {
+	/** @param linkUser set in link mode: the user who started it */
+	record RoundTrip(String continueTo, UUID linkUser) {
+	}
+
+	/** What the round trip remembered; ends the round-trip session either way. */
+	private static RoundTrip popRoundTrip(HttpServletRequest req) {
 		var session = req.getSession(false);
 		if (session == null) {
-			return null;
+			return new RoundTrip(null, null);
 		}
-		var target = (String) session.getAttribute(CONTINUE_ATTRIBUTE);
+		var trip = new RoundTrip((String) session.getAttribute(CONTINUE_ATTRIBUTE), (UUID) session.getAttribute(LINK_USER_ATTRIBUTE));
 		session.invalidate();
-		return target;
+		return trip;
+	}
+
+	/**
+	 * Runs before the authorization redirect, which comes ahead of {@link SecurityConfig.AccessTokenFilter}: in link
+	 * mode it reads the access cookie itself, and with no valid one sends the browser back with {@code not_signed_in}.
+	 */
+	OncePerRequestFilter linkGuard() {
+		return new OncePerRequestFilter() {
+			@Override
+			protected boolean shouldNotFilter(HttpServletRequest req) {
+				return !"1".equals(req.getParameter(LINK_PARAM))
+						|| !req.getRequestURI().startsWith(OAuth2AuthorizationRequestRedirectFilter.DEFAULT_AUTHORIZATION_REQUEST_BASE_URI + "/");
+			}
+
+			@Override
+			protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain)
+					throws IOException, ServletException {
+				var cookie = WebUtils.getCookie(req, SecurityConstants.ACCESS_COOKIE);
+				var token = cookie == null ? Optional.<TokenService.AccessToken>empty() : tokens.verifyAccessToken(cookie.getValue());
+				if (token.isEmpty()) {
+					res.sendRedirect(linkUrl(LINK_ERROR_PARAM, ERROR_NOT_SIGNED_IN));
+					return;
+				}
+				req.setAttribute(LINK_USER_ATTRIBUTE, token.get().userId());
+				chain.doFilter(req, res);
+			}
+		};
 	}
 
 	/**
@@ -157,6 +228,8 @@ class SocialLogin implements AuthenticationSuccessHandler, AuthenticationFailure
 			} else {
 				req.getSession().removeAttribute(CONTINUE_ATTRIBUTE);
 			}
+			// set by linkGuard only for a signed-in ?link=1; a plain sign-in clears any left over
+			req.getSession().setAttribute(LINK_USER_ATTRIBUTE, req.getAttribute(LINK_USER_ATTRIBUTE));
 		}
 		return r;
 	}

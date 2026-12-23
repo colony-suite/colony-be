@@ -62,6 +62,15 @@ class SocialLoginIT {
 		if (continueTo != null) {
 			b.queryParam("continue", continueTo);
 		}
+		return start(b);
+	}
+
+	/** Link mode, as the signed-in user with this access cookie. */
+	Started startLink(String provider, Cookie access) throws Exception {
+		return start(get("/oauth2/authorization/" + provider).queryParam("link", "1").cookie(access));
+	}
+
+	Started start(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder b) throws Exception {
 		var res = mvc.perform(b).andExpect(status().is3xxRedirection()).andReturn();
 		var location = res.getResponse().getRedirectedUrl();
 		var state = UriComponentsBuilder.fromUriString(location).build().getQueryParams().getFirst("state");
@@ -203,5 +212,82 @@ class SocialLoginIT {
 	@Test
 	void otherContinueTargetsAreIgnored() throws Exception {
 		callback(start("github", "https://evil.example/"), githubUser(newId(), email())).andExpect(redirectedUrl(FE + "/dashboard"));
+	}
+
+	// --- link while signed in
+
+	static final String SECURITY = FE + "/dashboard/security";
+
+	/** A password user's access cookie. */
+	Cookie passwordUser(String email) throws Exception {
+		mvc.perform(AuthIT.csrf(post("/api/auth/signup")).contentType(MediaType.APPLICATION_JSON).content("""
+				{"name":"Ada","email":"%s","password":"%s","acceptedTerms":true}
+				""".formatted(email, AuthIT.PASSWORD))).andExpect(status().isCreated());
+		var login = mvc.perform(AuthIT.csrf(post("/api/auth/login")).contentType(MediaType.APPLICATION_JSON)
+				.content("{\"email\":\"%s\",\"password\":\"%s\"}".formatted(email, AuthIT.PASSWORD))).andExpect(status().isOk());
+		return new Cookie("access_token", AuthIT.value(login, "access_token"));
+	}
+
+	@Test
+	void linkAttachesProviderWithAnyEmailAndKeepsTheSession() throws Exception {
+		var email = email();
+		var access = passwordUser(email);
+		var id = newId();
+		var s = startLink("github", access);
+		assertThat(s.location()).startsWith("https://github.com/login/oauth/authorize");
+		callback(s, githubUser(id, email()))
+				.andExpect(redirectedUrl(SECURITY + "?linked=github"))
+				.andExpect(cookie().doesNotExist("access_token"))
+				.andExpect(cookie().doesNotExist("refresh_token"));
+		assertThat(s.session().isInvalid()).isTrue();
+		mvc.perform(get("/api/auth/me").cookie(access)).andExpect(status().isOk()).andExpect(jsonPath("$.email").value(email));
+		mvc.perform(get("/api/account/identities").cookie(access))
+				.andExpect(jsonPath("$[0].provider").value("github"))
+				.andExpect(jsonPath("$[0].username").value("octo" + id));
+		// and a later GitHub sign-in finds this account
+		me(callback(start("github", null), githubUser(id, null))).andExpect(jsonPath("$.email").value(email));
+	}
+
+	@Test
+	void linkWithoutAValidSessionIsRefusedBeforeTheProvider() throws Exception {
+		mvc.perform(get("/oauth2/authorization/github").queryParam("link", "1"))
+				.andExpect(redirectedUrl(SECURITY + "?link_error=not_signed_in"));
+		mvc.perform(get("/oauth2/authorization/github").queryParam("link", "1").cookie(new Cookie("access_token", "garbage")))
+				.andExpect(redirectedUrl(SECURITY + "?link_error=not_signed_in"))
+				.andExpect(cookie().doesNotExist("access_token"));
+	}
+
+	@Test
+	void linkRefusesAnIdentityOfAnotherUser() throws Exception {
+		var id = newId();
+		var other = email();
+		callback(start("github", null), githubUser(id, other)).andExpect(redirectedUrl(FE + "/dashboard"));
+		var access = passwordUser(email());
+		callback(startLink("github", access), githubUser(id, other))
+				.andExpect(redirectedUrl(SECURITY + "?link_error=identity_in_use"))
+				.andExpect(cookie().doesNotExist("access_token"));
+		mvc.perform(get("/api/account/identities").cookie(access)).andExpect(jsonPath("$.length()").value(0));
+		me(callback(start("github", null), githubUser(id, null))).andExpect(jsonPath("$.email").value(other));
+	}
+
+	@Test
+	void linkRefusesASecondAccountOfTheSameProvider() throws Exception {
+		var access = passwordUser(email());
+		callback(startLink("github", access), githubUser(newId(), null)).andExpect(redirectedUrl(SECURITY + "?linked=github"));
+		callback(startLink("github", access), githubUser(newId(), null))
+				.andExpect(redirectedUrl(SECURITY + "?link_error=already_linked"))
+				.andExpect(cookie().doesNotExist("access_token"));
+		mvc.perform(get("/api/account/identities").cookie(access)).andExpect(jsonPath("$.length()").value(1));
+	}
+
+	@Test
+	void cancelWhileLinkingGoesBackToSecurity() throws Exception {
+		var s = startLink("github", passwordUser(email()));
+		mvc.perform(get("/login/oauth2/code/github").queryParam("error", "access_denied").queryParam("state", s.state()).session(s.session()))
+				.andExpect(redirectedUrl(SECURITY + "?link_error=access_denied"))
+				.andExpect(cookie().doesNotExist("access_token"));
+		mvc.perform(get("/login/oauth2/code/github").queryParam("code", "c").queryParam("state", "forged")
+				.session(startLink("github", passwordUser(email())).session()))
+				.andExpect(redirectedUrl(SECURITY + "?link_error=oauth_failed"));
 	}
 }
