@@ -248,6 +248,20 @@ class SocialLoginIT {
 		me(callback(start("github", null), githubUser(id, null))).andExpect(jsonPath("$.email").value(email));
 	}
 
+	static String prompt(Started s) {
+		var p = UriComponentsBuilder.fromUriString(s.location()).build().getQueryParams().getFirst("prompt");
+		return p == null ? null : URLDecoder.decode(p, StandardCharsets.UTF_8);
+	}
+
+	@Test
+	void linkAlwaysShowsTheAccountChooserButPlainSignInDoesNot() throws Exception {
+		var access = passwordUser(email());
+		assertThat(prompt(startLink("google", access))).isEqualTo("select_account consent");
+		assertThat(prompt(startLink("github", access))).isEqualTo("select_account");
+		assertThat(prompt(start("google", null))).isNull();
+		assertThat(prompt(start("github", null))).isNull();
+	}
+
 	@Test
 	void linkWithoutAValidSessionIsRefusedBeforeTheProvider() throws Exception {
 		mvc.perform(get("/oauth2/authorization/github").queryParam("link", "1"))
