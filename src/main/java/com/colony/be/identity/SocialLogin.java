@@ -33,6 +33,7 @@ import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequest
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
+import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
 import org.springframework.security.oauth2.core.user.DefaultOAuth2User;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.security.web.authentication.AuthenticationFailureHandler;
@@ -221,17 +222,26 @@ class SocialLogin implements AuthenticationSuccessHandler, AuthenticationFailure
 	}
 
 	private OAuth2AuthorizationRequest remember(HttpServletRequest req, OAuth2AuthorizationRequest r) {
-		if (r != null) {
-			var target = req.getParameter(OidcConfig.CONTINUE_PARAM);
-			if (allowedContinue(target, props.frontendUrl(), oidc.getIssuer())) {
-				req.getSession().setAttribute(CONTINUE_ATTRIBUTE, target);
-			} else {
-				req.getSession().removeAttribute(CONTINUE_ATTRIBUTE);
-			}
-			// set by linkGuard only for a signed-in ?link=1; a plain sign-in clears any left over
-			req.getSession().setAttribute(LINK_USER_ATTRIBUTE, req.getAttribute(LINK_USER_ATTRIBUTE));
+		if (r == null) {
+			return null;
 		}
-		return r;
+		var target = req.getParameter(OidcConfig.CONTINUE_PARAM);
+		if (allowedContinue(target, props.frontendUrl(), oidc.getIssuer())) {
+			req.getSession().setAttribute(CONTINUE_ATTRIBUTE, target);
+		} else {
+			req.getSession().removeAttribute(CONTINUE_ATTRIBUTE);
+		}
+		// set by linkGuard only for a signed-in ?link=1; a plain sign-in clears any left over
+		var linkUser = req.getAttribute(LINK_USER_ATTRIBUTE);
+		req.getSession().setAttribute(LINK_USER_ATTRIBUTE, linkUser);
+		if (linkUser == null) {
+			return r;
+		}
+		// link mode: never reuse the account the browser is already signed into, let the user pick one
+		var prompt = "google".equals(r.getAttribute(OAuth2ParameterNames.REGISTRATION_ID))
+				? "select_account consent"
+				: "select_account";
+		return OAuth2AuthorizationRequest.from(r).additionalParameters(p -> p.put("prompt", prompt)).build();
 	}
 
 	/** Same origin as colony-fe, or exactly this server's OIDC authorize endpoint. Anything else is ignored. */
