@@ -128,6 +128,12 @@ class TokenService {
 		return tokens.revokeFamily(userId, familyId) > 0;
 	}
 
+	/** When the user's session started (its login), or empty if it isn't theirs or was revoked. */
+	@Transactional(readOnly = true)
+	Optional<Instant> sessionCreatedAt(UUID userId, UUID familyId) {
+		return tokens.findFirstByUserIdAndFamilyIdAndRevokedFalse(userId, familyId).map(RefreshToken::getSessionCreatedAt);
+	}
+
 	/** Every session but {@code keep}; all of them if {@code keep} is null (an access token from before {@code sid}). */
 	@Transactional
 	void revokeOtherSessions(UUID userId, UUID keep) {

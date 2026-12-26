@@ -57,6 +57,9 @@ colony:
     password-reset-ttl: 30m
     password-reset-url: ${COLONY_FE_URL:http://localhost:4200}/reset-password # the emailed link adds ?token=
     frontend-url: ${COLONY_FE_URL:http://localhost:4200} # Google/GitHub sign-in lands on /dashboard; failures go to /login?error=
+    email-change-ttl: 24h
+    email-change-reauth-window: 10m # Google/GitHub-only users must have signed in this recently to change the email
+    email-change-url: ${COLONY_FE_URL:http://localhost:4200}/confirm-email # the emailed link adds ?token=
   mail:
     from: noreply@colony.com
   oidc:
