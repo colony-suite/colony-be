@@ -58,6 +58,7 @@ class TokenService {
 
 	/** {@code sid} is the refresh token family, so requests know which session they belong to. */
 	String accessToken(UUID userId, UUID familyId) {
+		log.debug("Issuing access token for user {} in session {}", userId, familyId);
 		var now = Instant.now();
 		var claims = JwtClaimsSet.builder().subject(userId.toString()).claim(SESSION_CLAIM, familyId.toString())
 				.issuedAt(now).expiresAt(now.plus(props.accessTtl())).build();
@@ -75,6 +76,7 @@ class TokenService {
 			var sid = jwt.getClaimAsString(SESSION_CLAIM);
 			return Optional.of(new AccessToken(UUID.fromString(jwt.getSubject()), sid == null ? null : UUID.fromString(sid), jwt.getIssuedAt()));
 		} catch (JwtException | IllegalArgumentException | NullPointerException e) {
+			log.debug("Access token rejected: {}", e.getClass().getSimpleName()); // never the token itself
 			return Optional.empty();
 		}
 	}
@@ -83,6 +85,7 @@ class TokenService {
 	@Transactional
 	Issued issueRefreshToken(UUID userId, boolean keepLoggedIn, String userAgent) {
 		var family = UUID.randomUUID();
+		log.info("Session {} started for user {} (keep logged in: {})", family, userId, keepLoggedIn);
 		return new Issued(save(userId, family, keepLoggedIn, userAgent, null), family);
 	}
 
@@ -94,15 +97,19 @@ class TokenService {
 	Optional<Rotated> rotate(String raw) {
 		var token = tokens.findByTokenHash(hash(raw)).orElse(null);
 		if (token == null) {
+			log.info("Refresh refused: unknown token");
 			return Optional.empty();
 		}
 		if (token.isRevoked() || tokens.markUsed(token.getId()) == 0) {
+			log.warn("Refresh token reuse in session {} of user {}: session revoked", token.getFamilyId(), token.getUserId());
 			tokens.revokeFamily(token.getFamilyId());
 			return Optional.empty();
 		}
 		if (token.getExpiresAt().isBefore(Instant.now())) {
+			log.info("Refresh refused: session {} expired", token.getFamilyId());
 			return Optional.empty();
 		}
+		log.debug("Session {} of user {} refreshed", token.getFamilyId(), token.getUserId());
 		var next = save(token.getUserId(), token.getFamilyId(), token.isKeepLoggedIn(), token.getUserAgent(), token.getSessionCreatedAt());
 		return Optional.of(new Rotated(token.getUserId(), next, token.getFamilyId(), token.isKeepLoggedIn()));
 	}
@@ -110,12 +117,16 @@ class TokenService {
 	/** Logout: revokes the token's whole family. Unknown tokens are ignored. */
 	@Transactional
 	void revoke(String raw) {
-		tokens.findByTokenHash(hash(raw)).ifPresent(t -> tokens.revokeFamily(t.getFamilyId()));
+		tokens.findByTokenHash(hash(raw)).ifPresentOrElse(t -> {
+			log.info("Session {} of user {} logged out", t.getFamilyId(), t.getUserId());
+			tokens.revokeFamily(t.getFamilyId());
+		}, () -> log.debug("Logout with an unknown refresh token: ignored"));
 	}
 
 	/** The user's signed-in sessions, newest activity first. {@code current} may be null. */
 	@Transactional(readOnly = true)
 	List<SessionResponse> sessions(UUID userId, UUID current) {
+		log.debug("Listing sessions of user {}", userId);
 		return tokens.findByUserIdAndUsedFalseAndRevokedFalseAndExpiresAtAfterOrderByCreatedAtDesc(userId, Instant.now()).stream()
 				.map(t -> new SessionResponse(t.getFamilyId(), t.getUserAgent(), t.getSessionCreatedAt(), t.getCreatedAt(),
 						t.getFamilyId().equals(current)))
@@ -125,18 +136,22 @@ class TokenService {
 	/** False if the session isn't the user's or doesn't exist. */
 	@Transactional
 	boolean revokeSession(UUID userId, UUID familyId) {
-		return tokens.revokeFamily(userId, familyId) > 0;
+		var revoked = tokens.revokeFamily(userId, familyId) > 0;
+		log.info("Revoke session {} of user {}: {}", familyId, userId, revoked ? "revoked" : "not found");
+		return revoked;
 	}
 
 	/** When the user's session started (its login), or empty if it isn't theirs or was revoked. */
 	@Transactional(readOnly = true)
 	Optional<Instant> sessionCreatedAt(UUID userId, UUID familyId) {
+		log.debug("Looking up start of session {} of user {}", familyId, userId);
 		return tokens.findFirstByUserIdAndFamilyIdAndRevokedFalse(userId, familyId).map(RefreshToken::getSessionCreatedAt);
 	}
 
 	/** Every session but {@code keep}; all of them if {@code keep} is null (an access token from before {@code sid}). */
 	@Transactional
 	void revokeOtherSessions(UUID userId, UUID keep) {
+		log.info("Revoking sessions of user {} except {}", userId, keep == null ? "none" : keep);
 		if (keep == null) {
 			tokens.revokeAll(userId);
 		} else {

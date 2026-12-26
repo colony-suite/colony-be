@@ -2,6 +2,7 @@ package com.colony.be.identity;
 
 import com.colony.be.account.AccountService;
 import com.colony.be.account.UserResponse;
+import com.colony.be.shared.logging.MdcTaskDecorator;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
@@ -91,7 +92,7 @@ class AuthController {
 		limiter.recordFailure(byEmail); // every request counts, not just failures
 		limiter.recordFailure(byIp);
 		// off the request thread: the lookup, token insert and mail never show up in the response time
-		Thread.ofVirtual().start(() -> resets.request(r.email()));
+		Thread.ofVirtual().start(MdcTaskDecorator.wrap(() -> resets.request(r.email())));
 		return ResponseEntity.accepted().build();
 	}
 

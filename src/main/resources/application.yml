@@ -89,3 +89,7 @@ management:
   health:
     mail:
       enabled: false # mail is fire-and-forget; an SMTP outage must not mark the app DOWN
+logging: # prod overrides in application-prod.yml; output per profile is in logback-spring.xml
+  level:
+    root: INFO
+    com.colony.be: DEBUG
