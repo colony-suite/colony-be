@@ -1,5 +1,6 @@
 package com.colony.be.shared.mail;
 
+import com.colony.be.shared.logging.MdcTaskDecorator;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.MailException;
@@ -31,13 +32,14 @@ public class MailService {
 		message.setTo(to);
 		message.setSubject(subject);
 		message.setText(text);
-		Thread.ofVirtual().start(() -> {
+		Thread.ofVirtual().start(MdcTaskDecorator.wrap(() -> {
 			try {
 				sender.send(message);
+				log.debug("Sent mail \"{}\"", subject); // never the recipient or body (may hold a link)
 			} catch (MailException e) {
-				// the body may hold a reset link, so log only the subject and the cause
-				log.error("Could not send mail \"{}\": {}", subject, e.getMessage());
+				// only the subject and the exception type: the body may hold a link, the SMTP reply may quote the address
+				log.error("Could not send mail \"{}\": {}", subject, e.getClass().getSimpleName());
 			}
-		});
+		}));
 	}
 }

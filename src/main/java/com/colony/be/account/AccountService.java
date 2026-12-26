@@ -15,6 +15,7 @@ import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -22,6 +23,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+@Slf4j
 @Service
 public class AccountService {
 
@@ -59,9 +61,12 @@ public class AccountService {
 	UserResponse signup(SignupRequest r) {
 		var user = new User(r.name().trim(), normalize(r.email()), encoder.encode(r.password()));
 		try {
-			return UserResponse.of(users.saveAndFlush(user));
+			var saved = UserResponse.of(users.saveAndFlush(user));
+			log.info("User {} signed up", saved.id());
+			return saved;
 		} catch (DataIntegrityViolationException e) {
 			// the unique constraint on email is the source of truth, so there is no check-then-insert race
+			log.info("Signup refused: email taken");
 			throw new DuplicateEmailException();
 		}
 	}
@@ -69,14 +74,22 @@ public class AccountService {
 	/** The user if email and password match; empty for any bad credential, without saying which part was wrong. */
 	public Optional<UserResponse> authenticate(String email, String password) {
 		if (password.getBytes(StandardCharsets.UTF_8).length > BCRYPT_MAX_BYTES) {
+			log.info("Authentication failed: password too long");
 			return Optional.empty();
 		}
 		var user = users.findByEmail(normalize(email)).filter(u -> u.getPasswordHash() != null);
 		if (user.isEmpty()) {
 			encoder.matches(password, dummyHash);
+			log.info("Authentication failed: unknown email or no password set");
 			return Optional.empty();
 		}
-		return user.filter(u -> encoder.matches(password, u.getPasswordHash())).map(UserResponse::of);
+		var matched = user.filter(u -> encoder.matches(password, u.getPasswordHash())).map(UserResponse::of);
+		if (matched.isEmpty()) {
+			log.info("Authentication failed for user {}: wrong password", user.get().getId());
+		} else {
+			log.debug("User {} authenticated", user.get().getId());
+		}
+		return matched;
 	}
 
 	/**
@@ -95,9 +108,11 @@ public class AccountService {
 		var linked = identities.findByProviderAndProviderUserId(provider, providerUserId);
 		if (linked.isPresent()) {
 			linked.get().updateDetails(verifiedEmail, username);
+			log.info("User {} signed in with {}", linked.get().getUserId(), provider);
 			return new ProviderSignIn(UserResponse.of(users.findById(linked.get().getUserId()).orElseThrow()), false);
 		}
 		if (verifiedEmail == null || verifiedEmail.isBlank()) {
+			log.info("{} sign-in refused: no verified email for a new identity", provider);
 			throw new NoVerifiedEmailException();
 		}
 		var email = normalize(verifiedEmail);
@@ -115,6 +130,8 @@ public class AccountService {
 		}
 		user.verifyEmail();
 		identities.save(new LinkedIdentity(user.getId(), provider, providerUserId, verifiedEmail, username));
+		log.info("{} linked to {} user {} on sign-in{}", provider, existing.isPresent() ? "existing" : "new", user.getId(),
+				revoke ? ": unverified account taken over, password cleared" : "");
 		return new ProviderSignIn(UserResponse.of(user), revoke);
 	}
 
@@ -142,16 +159,21 @@ public class AccountService {
 	@Transactional
 	public void linkProvider(UUID userId, String provider, String providerUserId, String email, String username) {
 		if (!users.existsById(userId)) {
+			log.info("Link {} refused: user {} not found", provider, userId);
 			throw new NoSuchElementException();
 		}
 		var linked = identities.findByProviderAndProviderUserId(provider, providerUserId);
 		if (linked.isPresent()) {
+			log.info("Link {} refused for user {}: identity already linked to {}", provider, userId,
+					linked.get().getUserId().equals(userId) ? "this user" : "another user");
 			throw linked.get().getUserId().equals(userId) ? new ProviderAlreadyLinkedException() : new IdentityInUseException();
 		}
 		if (identities.existsByUserIdAndProvider(userId, provider)) {
+			log.info("Link {} refused for user {}: provider already linked", provider, userId);
 			throw new ProviderAlreadyLinkedException();
 		}
 		identities.save(new LinkedIdentity(userId, provider, providerUserId, email, username));
+		log.info("User {} linked {}", userId, provider);
 	}
 
 	/** The provider identity is already linked to another Colony user. */
@@ -164,6 +186,7 @@ public class AccountService {
 
 	/** The user by id; throws {@link NoSuchElementException} if there is none (e.g. deleted, access token not yet expired). */
 	public UserResponse get(UUID id) {
+		log.debug("Loading user {}", id);
 		return users.findById(id).map(UserResponse::of).orElseThrow();
 	}
 
@@ -176,6 +199,7 @@ public class AccountService {
 			avatars.deleteById(id); // replaced or removed: the uploaded photo, if any, goes too
 		}
 		user.updateProfile(name, avatar);
+		log.info("User {} updated profile", id);
 		return UserResponse.of(user);
 	}
 
@@ -189,17 +213,26 @@ public class AccountService {
 	@Transactional
 	UserResponse uploadAvatar(UUID id, byte[] data) {
 		if (data.length > AccountConstants.AVATAR_MAX_BYTES) {
+			log.info("Avatar upload refused for user {}: {} bytes is too large", id, data.length);
 			throw new AvatarTooLargeException();
 		}
-		var type = imageType(data);
+		String type;
+		try {
+			type = imageType(data);
+		} catch (UnsupportedImageException e) {
+			log.info("Avatar upload refused for user {}: unsupported image type", id);
+			throw e;
+		}
 		var user = users.findById(id).orElseThrow();
 		var avatar = avatars.save(new Avatar(id, type, data));
 		user.updateProfile(user.getName(), publicUrl + "/api/account/avatar/" + id + "?v=" + avatar.getUpdatedAt().toEpochMilli());
+		log.info("User {} uploaded avatar ({}, {} bytes)", id, type, data.length);
 		return UserResponse.of(user);
 	}
 
 	/** The uploaded photo; throws {@link NoSuchElementException} if there is none. */
 	Avatar avatar(UUID id) {
+		log.debug("Loading avatar of user {}", id);
 		return avatars.findById(id).orElseThrow();
 	}
 
@@ -209,6 +242,7 @@ public class AccountService {
 		var user = users.findById(id).orElseThrow();
 		avatars.deleteById(id);
 		user.updateProfile(user.getName(), null);
+		log.info("User {} deleted avatar", id);
 	}
 
 	private static final byte[] JPEG = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF};
@@ -241,6 +275,7 @@ public class AccountService {
 
 	/** The user with this email (any case), or empty. */
 	public Optional<UserResponse> findByEmail(String email) {
+		log.debug("Looking up user by email"); // never the address itself
 		return users.findByEmail(normalize(email)).map(UserResponse::of);
 	}
 
@@ -251,6 +286,7 @@ public class AccountService {
 	@Transactional
 	public void resetPassword(UUID id, String newPassword) {
 		users.findById(id).orElseThrow().changePassword(encoder.encode(newPassword));
+		log.info("User {} password reset", id);
 	}
 
 	/**
@@ -264,6 +300,7 @@ public class AccountService {
 			checkPassword(user, currentPassword);
 		}
 		user.changePassword(encoder.encode(newPassword));
+		log.info("User {} changed password", id);
 	}
 
 	/**
@@ -276,10 +313,12 @@ public class AccountService {
 		if (user.getPasswordHash() != null) {
 			checkPassword(user, password);
 		} else if (email == null || !normalize(email).equals(user.getEmail())) {
+			log.info("Delete refused for user {}: confirmation email does not match", id);
 			throw new InvalidPasswordException();
 		}
 		users.delete(user);
 		events.publishEvent(new AccountDeleted(id, Instant.now()));
+		log.info("User {} deleted their account", id);
 	}
 
 	/**
@@ -293,7 +332,9 @@ public class AccountService {
 		user.changeEmail(normalize(newEmail));
 		try {
 			users.saveAndFlush(user);
+			log.info("User {} email changed", id);
 		} catch (DataIntegrityViolationException e) {
+			log.info("Email change refused for user {}: address taken", id);
 			throw new DuplicateEmailException(); // the unique constraint decides, as in signup
 		}
 	}
@@ -302,6 +343,7 @@ public class AccountService {
 	public void checkPassword(UUID id, String password) {
 		var user = users.findById(id).orElseThrow();
 		if (user.getPasswordHash() == null) {
+			log.info("Password check failed for user {}: no password set", id);
 			throw new InvalidPasswordException();
 		}
 		checkPassword(user, password);
@@ -310,12 +352,14 @@ public class AccountService {
 	private void checkPassword(User user, String password) {
 		if (password == null || password.getBytes(StandardCharsets.UTF_8).length > BCRYPT_MAX_BYTES
 				|| !encoder.matches(password, user.getPasswordHash())) {
+			log.info("Password check failed for user {}", user.getId());
 			throw new InvalidPasswordException();
 		}
 	}
 
 	/** The user's linked Google/GitHub accounts, oldest first. */
 	public List<IdentityResponse> identities(UUID userId) {
+		log.debug("Listing linked identities of user {}", userId);
 		return identities.findByUserIdOrderByLinkedAt(userId).stream().map(IdentityResponse::of).toList();
 	}
 
@@ -330,13 +374,16 @@ public class AccountService {
 	@Transactional
 	public void unlink(UUID userId, String provider) {
 		if (!identities.existsByUserIdAndProvider(userId, provider)) {
+			log.info("Unlink {} refused for user {}: not linked", provider, userId);
 			throw new NoSuchElementException();
 		}
 		var user = users.findById(userId).orElseThrow();
 		if (user.getPasswordHash() == null && !identities.existsByUserIdAndProviderNot(userId, provider)) {
+			log.info("Unlink {} refused for user {}: last sign-in method", provider, userId);
 			throw new LastSignInMethodException();
 		}
 		identities.deleteByUserIdAndProvider(userId, provider);
+		log.info("User {} unlinked {}", userId, provider);
 	}
 
 	/** Unlinking would leave the account with no way to sign in. */

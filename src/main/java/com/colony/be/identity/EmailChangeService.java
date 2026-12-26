@@ -7,10 +7,12 @@ import com.colony.be.shared.mail.MailService;
 import java.time.Instant;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Change email: the user proves it is them, a link goes to the new address, and opening it swaps the email. */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 class EmailChangeService {
@@ -39,16 +41,20 @@ class EmailChangeService {
 		var user = accounts.get(userId);
 		var email = AccountService.normalize(newEmail);
 		if (email.equals(user.email())) {
+			log.info("Email change refused for user {}: same email", userId);
 			throw new SameEmailException();
 		}
 		if (user.hasPassword()) {
 			accounts.checkPassword(userId, password);
 		} else if (!recentlySignedIn(userId, sessionId)) {
+			log.info("Email change refused for user {}: session too old, re-auth required", userId);
 			throw new ReauthRequiredException();
 		}
 		if (accounts.findByEmail(email).isPresent()) {
+			log.info("Email change refused for user {}: address taken", userId);
 			throw new AccountService.DuplicateEmailException();
 		}
+		log.info("Email change link sent for user {}", userId);
 		changes.invalidateUnused(userId);
 		var raw = TokenService.randomToken();
 		changes.save(new EmailChangeToken(userId, email, TokenService.hash(raw), Instant.now().plus(props.emailChangeTtl())));
@@ -80,10 +86,15 @@ class EmailChangeService {
 	void confirm(String raw, UUID authUserId, UUID sessionId) {
 		var token = changes.findByTokenHash(TokenService.hash(raw))
 				.filter(t -> t.getUsedAt() == null && t.getExpiresAt().isAfter(Instant.now()))
-				.orElseThrow(InvalidEmailTokenException::new);
+				.orElseThrow(() -> {
+					log.info("Email change refused: unknown, expired or used token");
+					return new InvalidEmailTokenException();
+				});
 		if (changes.markUsed(token.getId()) == 0) {
+			log.info("Email change refused: token {} was used concurrently", token.getId());
 			throw new InvalidEmailTokenException();
 		}
+		log.info("Email changed for user {}: other sessions revoked", token.getUserId());
 		var oldEmail = accounts.get(token.getUserId()).email();
 		accounts.changeEmail(token.getUserId(), token.getNewEmail());
 		// null keeps none; a sid from another user's session matches none of this user's

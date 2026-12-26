@@ -6,10 +6,12 @@ import com.colony.be.identity.internal.PasswordResetTokenRepository;
 import com.colony.be.shared.mail.MailService;
 import java.time.Instant;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Forgot password: email a single-use link, then set the new password and sign out every session. */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 class PasswordResetService {
@@ -26,7 +28,8 @@ class PasswordResetService {
 	/** Emails a reset link if the account exists; does nothing otherwise, so callers can't tell the difference. */
 	@Transactional
 	void request(String email) {
-		accounts.findByEmail(email).ifPresent(user -> {
+		accounts.findByEmail(email).ifPresentOrElse(user -> {
+			log.info("Password reset link sent to user {}", user.id());
 			resets.invalidateUnused(user.id());
 			var raw = TokenService.randomToken();
 			resets.save(new PasswordResetToken(user.id(), TokenService.hash(raw), Instant.now().plus(props.passwordResetTtl())));
@@ -38,7 +41,7 @@ class PasswordResetService {
 
 					If it wasn't you, ignore this email: your password stays the same.
 					""".formatted(props.passwordResetTtl().toMinutes(), props.passwordResetUrl(), raw));
-		});
+		}, () -> log.info("Password reset requested for an unknown email: nothing sent"));
 	}
 
 	/**
@@ -50,10 +53,15 @@ class PasswordResetService {
 	void reset(String raw, String newPassword) {
 		var token = resets.findByTokenHash(TokenService.hash(raw))
 				.filter(t -> t.getUsedAt() == null && t.getExpiresAt().isAfter(Instant.now()))
-				.orElseThrow(InvalidResetTokenException::new);
+				.orElseThrow(() -> {
+					log.info("Password reset refused: unknown, expired or used token");
+					return new InvalidResetTokenException();
+				});
 		if (resets.markUsed(token.getId()) == 0) {
+			log.info("Password reset refused: token {} was used concurrently", token.getId());
 			throw new InvalidResetTokenException();
 		}
+		log.info("Password reset for user {}: all sessions revoked", token.getUserId());
 		accounts.resetPassword(token.getUserId(), newPassword);
 		tokens.revokeOtherSessions(token.getUserId(), null); // null keeps none: every session is signed out
 		mail.send(accounts.get(token.getUserId()).email(), CHANGED_SUBJECT, """

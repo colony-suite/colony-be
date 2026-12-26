@@ -32,3 +32,14 @@ spring:
             client-secret: ${GITHUB_CLIENT_SECRET}
       authorizationserver:
         issuer: ${COLONY_ISSUER} # no default: tools pin this value
+logging: # files only in prod (logback-spring.xml, ADR 0004)
+  file:
+    path: ${LOG_PATH:/var/log/colony-be}
+  level:
+    root: WARN
+    com.colony.be: INFO
+  logback:
+    rollingpolicy:
+      max-file-size: 10MB
+      max-history: 30 # days
+      total-size-cap: 1GB # per file set (all logs, errors)
