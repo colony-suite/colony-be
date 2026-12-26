@@ -395,4 +395,30 @@ class AccountServiceTest {
 		service.updateProfile(id, new UpdateProfileRequest(null, ""));
 		org.mockito.Mockito.verify(avatars).deleteById(id);
 	}
+
+	@Test
+	void changeEmailNormalizesAndMarksVerified() {
+		var user = stored(null);
+		service.changeEmail(id, " New@Example.COM ");
+		assertEquals("new@example.com", user.getEmail());
+		assertTrue(user.isEmailVerified());
+	}
+
+	@Test
+	void changeEmailToTakenAddressIsReported() {
+		stored(null);
+		when(users.saveAndFlush(any(User.class))).thenThrow(new DataIntegrityViolationException("dup"));
+		assertThrows(AccountService.DuplicateEmailException.class, () -> service.changeEmail(id, "taken@example.com"));
+	}
+
+	@Test
+	void checkPasswordRejectsWrongPasswordAndPasswordlessUser() {
+		stored(encoder.encode("Passw0rd!"));
+		service.checkPassword(id, "Passw0rd!");
+		assertThrows(AccountService.InvalidPasswordException.class, () -> service.checkPassword(id, "wrong"));
+		assertThrows(AccountService.InvalidPasswordException.class, () -> service.checkPassword(id, null));
+
+		stored(null);
+		assertThrows(AccountService.InvalidPasswordException.class, () -> service.checkPassword(id, "Passw0rd!"));
+	}
 }

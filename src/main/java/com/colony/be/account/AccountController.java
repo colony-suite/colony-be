@@ -52,7 +52,7 @@ class AccountController {
 	}
 
 	@Operation(summary = "Update name and avatar URL; omitted fields stay as they are, an empty avatarUrl removes it",
-			description = "Email can't be changed here: that needs re-verification, which waits for email sending.")
+			description = "Email can't be changed here: use POST /api/account/email, which confirms the new address by email.")
 	@ApiResponse(responseCode = "200", description = "Updated; body is the user")
 	@ApiResponse(responseCode = "400", description = "Validation errors per field")
 	@ApiResponse(responseCode = "401", description = "Not signed in")

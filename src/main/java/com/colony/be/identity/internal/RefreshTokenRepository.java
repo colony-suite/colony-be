@@ -24,6 +24,9 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, UUID
 	/** One row per active session: rotated tokens are marked used, so only the family's newest one is left. */
 	List<RefreshToken> findByUserIdAndUsedFalseAndRevokedFalseAndExpiresAtAfterOrderByCreatedAtDesc(UUID userId, Instant now);
 
+	/** Any unrevoked token of the user's session: they all carry its sessionCreatedAt. */
+	Optional<RefreshToken> findFirstByUserIdAndFamilyIdAndRevokedFalse(UUID userId, UUID familyId);
+
 	/** 0 if the family isn't this user's (or doesn't exist). */
 	@Modifying
 	@Query("update RefreshToken t set t.revoked = true where t.userId = :userId and t.familyId = :familyId and t.revoked = false")

@@ -44,6 +44,8 @@ class AccountSessionController {
 	private final SessionCookies cookies;
 	private final JdbcTemplate jdbc;
 	private final HttpServletRequest request; // request-scoped proxy
+	private final EmailChangeService emailChanges;
+	private final LoginRateLimiter limiter;
 
 	record AccountExport(Instant exportedAt, UserResponse user, List<SessionResponse> sessions) {
 	}
@@ -94,6 +96,37 @@ class AccountSessionController {
 		return ResponseEntity.noContent().build();
 	}
 
+	@Operation(summary = "Change the email: mails a confirmation link to the new address. Needs the password, or with none (hasPassword false) a sign-in in the last few minutes")
+	@ApiResponse(responseCode = "202", description = "Confirmation link sent to the new address")
+	@ApiResponse(responseCode = "400", description = "Validation errors per field, same_email, or invalid_password if the password is wrong")
+	@ApiResponse(responseCode = "401", description = "Not signed in")
+	@ApiResponse(responseCode = "403", description = "Missing CSRF token, or reauth_required: no password and the session is too old, so sign in again")
+	@ApiResponse(responseCode = "409", description = "email_taken: another account has that email")
+	@ApiResponse(responseCode = "429", description = "Too many requests; try again later")
+	@PostMapping("/email")
+	ResponseEntity<?> changeEmail(@Valid @RequestBody ChangeEmailRequest r, Authentication auth) {
+		var key = "email-change:" + userId(auth);
+		if (limiter.isBlocked(key)) {
+			return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(Map.of("error", SecurityConstants.ERROR_TOO_MANY_ATTEMPTS));
+		}
+		limiter.recordFailure(key); // every request counts: each one sends mail
+		emailChanges.request(userId(auth), sessionId(), r.newEmail(), r.password());
+		return ResponseEntity.accepted().build();
+	}
+
+	@Operation(summary = "Confirm the new email with the emailed token; signs out every other session. Works signed out")
+	@ApiResponse(responseCode = "204", description = "Email changed and verified; other sessions revoked")
+	@ApiResponse(responseCode = "400", description = "Validation errors per field, or invalid_token if the token is unknown, expired or used")
+	@ApiResponse(responseCode = "403", description = "Missing CSRF token")
+	@ApiResponse(responseCode = "409", description = "email_taken: another account took the address meanwhile; the token still works")
+	@PostMapping("/email/confirm")
+	ResponseEntity<Void> confirmEmail(@Valid @RequestBody ConfirmEmailRequest r, Authentication auth) {
+		// signed out, auth is the anonymous token; the sid is only there with a valid access cookie
+		var sid = sessionId();
+		emailChanges.confirm(r.token(), sid == null ? null : userId(auth), sid);
+		return ResponseEntity.noContent().build();
+	}
+
 	@Operation(summary = "Download the account's data as JSON (profile and sessions)")
 	@ApiResponse(responseCode = "200", description = "JSON file download")
 	@ApiResponse(responseCode = "401", description = "Not signed in")
@@ -125,6 +158,26 @@ class AccountSessionController {
 	ResponseEntity<Map<String, String>> invalidPassword() {
 		// 400, not 401: a 401 would make the frontend treat the session as expired
 		return ResponseEntity.badRequest().body(Map.of("error", AccountConstants.ERROR_INVALID_PASSWORD));
+	}
+
+	@ExceptionHandler(EmailChangeService.SameEmailException.class)
+	ResponseEntity<Map<String, String>> sameEmail() {
+		return ResponseEntity.badRequest().body(Map.of("error", SecurityConstants.ERROR_SAME_EMAIL));
+	}
+
+	@ExceptionHandler(EmailChangeService.InvalidEmailTokenException.class)
+	ResponseEntity<Map<String, String>> invalidEmailToken() {
+		return ResponseEntity.badRequest().body(Map.of("error", SecurityConstants.ERROR_INVALID_TOKEN));
+	}
+
+	@ExceptionHandler(EmailChangeService.ReauthRequiredException.class)
+	ResponseEntity<Map<String, String>> reauthRequired() {
+		return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", SecurityConstants.ERROR_REAUTH_REQUIRED));
+	}
+
+	@ExceptionHandler(AccountService.DuplicateEmailException.class)
+	ResponseEntity<Map<String, String>> emailTaken() {
+		return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", AccountConstants.ERROR_EMAIL_TAKEN));
 	}
 
 	private static UUID userId(Authentication auth) {

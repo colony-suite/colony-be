@@ -282,6 +282,31 @@ public class AccountService {
 		events.publishEvent(new AccountDeleted(id, Instant.now()));
 	}
 
+	/**
+	 * Sets a new email, already verified, for a confirmed change ({@code identity} checked the token).
+	 *
+	 * @throws DuplicateEmailException another account has it
+	 */
+	@Transactional
+	public void changeEmail(UUID id, String newEmail) {
+		var user = users.findById(id).orElseThrow();
+		user.changeEmail(normalize(newEmail));
+		try {
+			users.saveAndFlush(user);
+		} catch (DataIntegrityViolationException e) {
+			throw new DuplicateEmailException(); // the unique constraint decides, as in signup
+		}
+	}
+
+	/** @throws InvalidPasswordException the password is wrong, or the user has none */
+	public void checkPassword(UUID id, String password) {
+		var user = users.findById(id).orElseThrow();
+		if (user.getPasswordHash() == null) {
+			throw new InvalidPasswordException();
+		}
+		checkPassword(user, password);
+	}
+
 	private void checkPassword(User user, String password) {
 		if (password == null || password.getBytes(StandardCharsets.UTF_8).length > BCRYPT_MAX_BYTES
 				|| !encoder.matches(password, user.getPasswordHash())) {
@@ -318,7 +343,7 @@ public class AccountService {
 	static class LastSignInMethodException extends RuntimeException {
 	}
 
-	static class DuplicateEmailException extends RuntimeException {
+	public static class DuplicateEmailException extends RuntimeException {
 	}
 
 	/** The given current password is wrong. */

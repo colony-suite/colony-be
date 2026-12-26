@@ -11,6 +11,7 @@ public final class SecurityConstants {
 	public static final String[] PUBLIC_PATHS = {
 			"/api/auth/signup", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout",
 			"/api/auth/forgot-password", "/api/auth/reset-password",
+			"/api/account/email/confirm", // the emailed link may be opened in a signed-out browser
 			"/api/tools",
 			"/api/account/avatar/*", // profile photos, shown by tools with a plain <img>; GET is the only method there
 			// Google/GitHub client login only; the provider endpoints under /oauth2/ have their own chain (OidcConfig)
@@ -37,6 +38,11 @@ public final class SecurityConstants {
 	public static final String ERROR_TOO_MANY_ATTEMPTS = "too_many_attempts";
 	/** Unknown, expired, used or replaced reset token: one answer for all of them. */
 	public static final String ERROR_INVALID_RESET_TOKEN = "invalid_reset_token";
+	/** Unknown, expired, used or replaced change-email token. */
+	public static final String ERROR_INVALID_TOKEN = "invalid_token";
+	public static final String ERROR_SAME_EMAIL = "same_email";
+	/** A Google/GitHub-only user's session is too old to change the email: sign in again. */
+	public static final String ERROR_REAUTH_REQUIRED = "reauth_required";
 
 	public static final String ACCESS_COOKIE = "access_token";
 	public static final String REFRESH_COOKIE = "refresh_token";

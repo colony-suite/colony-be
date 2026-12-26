@@ -48,6 +48,12 @@ public class User {
 		this.emailVerified = true;
 	}
 
+	/** A confirmed change: the new address is verified by the emailed link. */
+	public void changeEmail(String email) {
+		this.email = email;
+		this.emailVerified = true;
+	}
+
 	@PrePersist
 	void onCreate() {
 		createdAt = updatedAt = Instant.now();

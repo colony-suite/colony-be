@@ -33,7 +33,8 @@ class PasswordResetServiceTest {
 	TokenService tokens = mock(TokenService.class);
 	MailService mail = mock(MailService.class);
 	AuthProperties props = new AuthProperties(null, Duration.ofMinutes(15), Duration.ofDays(1), Duration.ofDays(30), true, 5,
-			Duration.ofMinutes(15), Duration.ofMinutes(30), "http://fe/reset-password", "http://fe");
+			Duration.ofMinutes(15), Duration.ofMinutes(30), "http://fe/reset-password", "http://fe",
+			Duration.ofHours(24), Duration.ofMinutes(10), "http://fe/confirm-email");
 	PasswordResetService service = new PasswordResetService(resets, accounts, tokens, mail, props);
 
 	UUID userId = UUID.randomUUID();
