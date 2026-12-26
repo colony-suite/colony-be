@@ -1,0 +1,9 @@
+
+  ${AnsiColor.173}        (======)           ${AnsiColor.173}   ____  ___  _     ___  _   _ __   __
+  ${AnsiColor.DEFAULT}     (============)        ${AnsiColor.173}  / ___|/ _ \| |   / _ \| \ | |\ \ / /
+  ${AnsiColor.DEFAULT}  (==================)     ${AnsiColor.173} | |   | | | | |  | | | |  \| | \ V /
+  ${AnsiColor.DEFAULT}(======================)   ${AnsiColor.173} | |___| |_| | |__| |_| | |\  |  | |
+  ${AnsiColor.109}  ~-._.-~-._.-~-._.-~      ${AnsiColor.173}  \____|\___/|____|\___/|_| \_|  |_|
+
+  ${AnsiColor.109}colony-be ${application.version:(dev)}${AnsiColor.DEFAULT}  |  profiles: ${spring.profiles.active:default}
+  Spring Boot ${spring-boot.version}  |  Java ${java.version}

@@ -9,6 +9,8 @@ colony:
   oidc:
     signing-key: ${COLONY_OIDC_SIGNING_KEY} # no default: tokens must survive restarts
 spring:
+  main:
+    banner-mode: "off" # keep service logs clean
   mail: # no defaults: prod fails to start without a real SMTP server
     host: ${SPRING_MAIL_HOST}
     port: ${SPRING_MAIL_PORT}
