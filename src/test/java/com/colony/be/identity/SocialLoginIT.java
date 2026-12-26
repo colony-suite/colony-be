@@ -254,12 +254,12 @@ class SocialLoginIT {
 	}
 
 	@Test
-	void linkAlwaysShowsTheAccountChooserButPlainSignInDoesNot() throws Exception {
+	void signInAndLinkAlwaysShowTheAccountChooser() throws Exception {
 		var access = passwordUser(email());
 		assertThat(prompt(startLink("google", access))).isEqualTo("select_account consent");
 		assertThat(prompt(startLink("github", access))).isEqualTo("select_account");
-		assertThat(prompt(start("google", null))).isNull();
-		assertThat(prompt(start("github", null))).isNull();
+		assertThat(prompt(start("google", null))).isEqualTo("select_account");
+		assertThat(prompt(start("github", null))).isEqualTo("select_account");
 	}
 
 	@Test

@@ -234,11 +234,9 @@ class SocialLogin implements AuthenticationSuccessHandler, AuthenticationFailure
 		// set by linkGuard only for a signed-in ?link=1; a plain sign-in clears any left over
 		var linkUser = req.getAttribute(LINK_USER_ATTRIBUTE);
 		req.getSession().setAttribute(LINK_USER_ATTRIBUTE, linkUser);
-		if (linkUser == null) {
-			return r;
-		}
-		// link mode: never reuse the account the browser is already signed into, let the user pick one
-		var prompt = "google".equals(r.getAttribute(OAuth2ParameterNames.REGISTRATION_ID))
+		// never reuse the account the browser is already signed into, let the user pick one;
+		// linking Google also re-shows its consent screen
+		var prompt = linkUser != null && "google".equals(r.getAttribute(OAuth2ParameterNames.REGISTRATION_ID))
 				? "select_account consent"
 				: "select_account";
 		return OAuth2AuthorizationRequest.from(r).additionalParameters(p -> p.put("prompt", prompt)).build();
